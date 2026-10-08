@@ -257,8 +257,8 @@ class Event extends MatrixEvent {
   String get messageType => type == EventTypes.PollStart
       ? MessageTypes.Poll
       : type == EventTypes.Sticker
-          ? MessageTypes.Sticker
-          : (content.tryGet<String>('msgtype') ?? MessageTypes.Text);
+      ? MessageTypes.Sticker
+      : (content.tryGet<String>('msgtype') ?? MessageTypes.Text);
 
   void setRedactionEvent(Event redactedBecause) {
     unsigned = {'redacted_because': redactedBecause.toJson()};
@@ -307,6 +307,14 @@ class Event extends MatrixEvent {
   String get body {
     if (redacted) return 'Redacted';
     if (text != '') return text;
+    // Media and gallery messages may legitimately omit `body`.
+    if (messageType == MessageTypes.Image ||
+        messageType == MessageTypes.Video ||
+        messageType == MessageTypes.Audio ||
+        messageType == MessageTypes.File ||
+        content.containsKey('itemtypes')) {
+      return '';
+    }
     return 'Unknown message format of type "$type"';
   }
 
@@ -1065,7 +1073,9 @@ class Event extends MatrixEvent {
 
     final callback = EventLocalizations.localizationsMap[type];
     var localizedBody = i18n.unknownEvent(
-        senderFromMemoryOrFallback.calcDisplayname(i18n: i18n), type);
+      senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
+      type,
+    );
     if (callback != null) {
       localizedBody = callback(this, i18n, body);
     }
@@ -1093,11 +1103,17 @@ class Event extends MatrixEvent {
       MessageTypes.Image,
       MessageTypes.Audio,
       MessageTypes.Video,
+      MessageTypes.Gallery,
     }.contains(messageType)) {
       return null;
     }
     final formattedBody = content.tryGet<String>('formatted_body');
     if (formattedBody != null) return formattedBody;
+
+    // Galleries use `body` as a caption directly, without a `filename` key.
+    if (messageType == MessageTypes.Gallery) {
+      return text.isNotEmpty ? text : null;
+    }
 
     final filename = content.tryGet<String>('filename');
     final body = content.tryGet<String>('body');
@@ -1127,6 +1143,7 @@ class Event extends MatrixEvent {
       MessageTypes.Image,
       MessageTypes.Audio,
       MessageTypes.Video,
+      MessageTypes.Gallery,
     }.contains(messageType)) {
       return false;
     }

@@ -3651,6 +3651,8 @@ class Client extends MatrixApi {
                     entry.setDirectVerified(oldKey.directVerified);
                     entry.blocked = oldKey.blocked;
                     entry.validSignatures = oldKey.validSignatures;
+                    // preserve the last sent message from the previous entry
+                    entry.lastSentMessage = oldKey.lastSentMessage;
                   }
                   userKeys.deviceKeys[deviceId] = entry;
                   if (deviceId == deviceID &&
@@ -3658,16 +3660,6 @@ class Client extends MatrixApi {
                     // Always trust the own device
                     entry.setDirectVerified(true);
                   }
-                  dbActions.add(
-                    () => database.storeUserDeviceKey(
-                      userId,
-                      deviceId,
-                      json.encode(entry.toJson()),
-                      entry.directVerified,
-                      entry.blocked,
-                      entry.lastActive.millisecondsSinceEpoch,
-                    ),
-                  );
                 } else if (oldKeys.containsKey(deviceId)) {
                   // Same deviceId, but its ed25519 and/or curve25519 public
                   // keys have changed since we last queried. This may be a
@@ -3709,15 +3701,11 @@ class Client extends MatrixApi {
               final deviceId = oldDeviceKeyEntry.key;
               if (!userKeys.deviceKeys.containsKey(deviceId)) {
                 // we need to remove an old key
-                dbActions.add(
-                  () => database.removeUserDeviceKey(userId, deviceId),
-                );
+
               }
             }
             userKeys.outdated = false;
-            dbActions.add(
-              () => database.storeUserDeviceKeysInfo(userId, false),
-            );
+            dbActions.add(() => database.storeDeviceKeysList(userId, userKeys));
           }
         }
         // next we parse and persist the cross signing keys
@@ -3757,10 +3745,7 @@ class Client extends MatrixApi {
               } else {
                 // There is a previous cross-signing key with  this usage, that we no
                 // longer need/use. Clear it from the database.
-                dbActions.add(
-                  () =>
-                      database.removeUserCrossSigningKey(userId, oldEntry.key),
-                );
+
               }
             }
             final entry = CrossSigningKey.fromMatrixCrossSigningKey(
@@ -3839,21 +3824,12 @@ class Client extends MatrixApi {
                   );
                 }
               }
-              dbActions.add(
-                () => database.storeUserCrossSigningKey(
-                  userId,
-                  publicKey,
-                  json.encode(entry.toJson()),
-                  entry.directVerified,
-                  entry.blocked,
-                  trustOnFirstUseSince: entry.trustOnFirstUseSince,
-                ),
-              );
             }
             _userDeviceKeys[userId]?.outdated = false;
-            dbActions.add(
-              () => database.storeUserDeviceKeysInfo(userId, false),
-            );
+            final csUserKeys = _userDeviceKeys[userId];
+            if (csUserKeys != null) {
+              dbActions.add(() => database.storeDeviceKeysList(userId, csUserKeys));
+            }
           }
         }
 

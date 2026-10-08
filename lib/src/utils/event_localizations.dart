@@ -52,6 +52,12 @@ abstract class EventLocalizations {
         return i18n.sentASticker(
           event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
         );
+      case MessageTypes.Gallery:
+        return body.isEmpty
+            ? i18n.sentAPicture(
+                event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
+              )
+            : body;
       case MessageTypes.Emote:
         return '* $body';
       case EventTypes.KeyVerificationRequest:
