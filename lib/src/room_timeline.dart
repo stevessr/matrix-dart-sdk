@@ -411,6 +411,12 @@ class RoomTimeline extends Timeline {
       }
     }
 
+    // Ingest server-side bundled relations; this path bypasses
+    // addAggregatedEvent, so they would otherwise be missed.
+    for (final e in newEvents) {
+      addBundledRelations(e);
+    }
+
     // update chunk anchors
     if (type == EventUpdateType.history) {
       chunk.prevBatch = newPrevBatch ?? '';
@@ -761,7 +767,9 @@ class RoomTimeline extends Timeline {
   }
 
   /// Add an event to the aggregation tree
+  @override
   void addAggregatedEvent(Event event) {
+    addBundledRelations(event);
     final relationshipType = event.relationshipType;
     final relationshipEventId = event.relationshipEventId;
     if (relationshipType == null || relationshipEventId == null) {
@@ -780,6 +788,7 @@ class RoomTimeline extends Timeline {
   }
 
   /// Remove an event from aggregation
+  @override
   void removeAggregatedEvent(Event event) {
     aggregatedEvents.remove(event.eventId);
     if (event.transactionId != null) {
