@@ -4,12 +4,12 @@
 
 import 'dart:typed_data';
 
-import 'package:matrix/encryption/utils/olm_session.dart';
-import 'package:matrix/encryption/utils/outbound_group_session.dart';
-import 'package:matrix/encryption/utils/ssss_cache.dart';
-import 'package:matrix/encryption/utils/stored_inbound_group_session.dart';
-import 'package:matrix/matrix.dart';
-import 'package:matrix/src/utils/queued_to_device_event.dart';
+import '../../encryption/utils/olm_session.dart';
+import '../../encryption/utils/outbound_group_session.dart';
+import '../../encryption/utils/ssss_cache.dart';
+import '../../encryption/utils/stored_inbound_group_session.dart';
+import '../../matrix.dart';
+import '../utils/queued_to_device_event.dart';
 
 abstract class DatabaseApi {
   int get maxFileSize => 1 * 1000 * 1000;
@@ -18,6 +18,20 @@ abstract class DatabaseApi {
 
   Future<Map<String, dynamic>?> getClient(String name);
 
+  Future<void> storeClient({
+    required String homeserverUrl,
+    required String token,
+    DateTime? tokenExpiresAt,
+    String? refreshToken,
+    required String userId,
+    String? deviceId,
+    String? deviceName,
+    String? prevBatch,
+    String? olmAccount,
+    String? oidcClientId,
+  });
+
+  @Deprecated('Use storeClient() instead.')
   Future updateClient(
     String homeserverUrl,
     String token,
@@ -29,8 +43,20 @@ abstract class DatabaseApi {
     String? prevBatch,
     String? olmAccount,
     String? oidcClientId,
+  ) => storeClient(
+    homeserverUrl: homeserverUrl,
+    token: token,
+    tokenExpiresAt: tokenExpiresAt,
+    refreshToken: refreshToken,
+    userId: userId,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    prevBatch: prevBatch,
+    olmAccount: olmAccount,
+    oidcClientId: oidcClientId,
   );
 
+  @Deprecated('Use storeClient() instead.')
   Future insertClient(
     String name,
     String homeserverUrl,
@@ -43,6 +69,17 @@ abstract class DatabaseApi {
     String? prevBatch,
     String? olmAccount,
     String? oidcClientId,
+  ) => storeClient(
+    homeserverUrl: homeserverUrl,
+    token: token,
+    tokenExpiresAt: tokenExpiresAt,
+    refreshToken: refreshToken,
+    userId: userId,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    prevBatch: prevBatch,
+    olmAccount: olmAccount,
+    oidcClientId: oidcClientId,
   );
 
   Future<List<Room>> getRoomList(Client client);
@@ -213,12 +250,6 @@ abstract class DatabaseApi {
     int lastReceived,
   );
 
-  Future setLastActiveUserDeviceKey(
-    int lastActive,
-    String userId,
-    String deviceId,
-  );
-
   Future setLastSentMessageUserDeviceKey(
     String lastSentMessage,
     String userId,
@@ -240,30 +271,6 @@ abstract class DatabaseApi {
 
   Future deleteOldFiles(int savedAt);
 
-  Future storeUserDeviceKeysInfo(String userId, bool outdated);
-
-  Future storeUserDeviceKey(
-    String userId,
-    String deviceId,
-    String content,
-    bool verified,
-    bool blocked,
-    int lastActive,
-  );
-
-  Future removeUserDeviceKey(String userId, String deviceId);
-
-  Future removeUserCrossSigningKey(String userId, String publicKey);
-
-  Future storeUserCrossSigningKey(
-    String userId,
-    String publicKey,
-    String content,
-    bool verified,
-    bool blocked, {
-    DateTime? trustOnFirstUseSince,
-  });
-
   Future deleteFromToDeviceQueue(int id);
 
   Future removeEvent(String eventId, String roomId);
@@ -276,27 +283,6 @@ abstract class DatabaseApi {
   );
 
   Future setRoomPrevBatch(String? prevBatch, String roomId, Client client);
-
-  Future setVerifiedUserCrossSigningKey(
-    bool verified,
-    String userId,
-    String publicKey, {
-    DateTime? trustOnFirstUseSince,
-  });
-
-  Future setBlockedUserCrossSigningKey(
-    bool blocked,
-    String userId,
-    String publicKey,
-  );
-
-  Future setVerifiedUserDeviceKey(
-    bool verified,
-    String userId,
-    String deviceId,
-  );
-
-  Future setBlockedUserDeviceKey(bool blocked, String userId, String deviceId);
 
   Future<List<Event>> getUnimportantRoomEventStatesForRoom(
     List<String> events,
@@ -317,6 +303,11 @@ abstract class DatabaseApi {
   /// Please do `jsonEncode(content)` in your code to stay compatible with
   /// auto generated methods here.
   Future insertIntoToDeviceQueue(String type, String txnId, String content);
+
+  Future<void> removeLastSentMessageUserDeviceKey(
+    String userId,
+    String deviceId,
+  );
 
   Future<List<String>> getLastSentMessageUserDeviceKey(
     String userId,
@@ -380,8 +371,5 @@ abstract class DatabaseApi {
 
   Future<DeviceKeysList?> getDeviceKeysList(String userId, Client client);
 
-  Future<void> storeDeviceKeysList(
-    String userId,
-    DeviceKeysList deviceKeysList,
-  );
+  Future<void> storeDeviceKeysList(DeviceKeysList deviceKeysList);
 }

@@ -4,10 +4,11 @@
 
 import 'dart:convert';
 
-import 'package:matrix/encryption/utils/pickle_key.dart';
-import 'package:matrix/encryption/utils/stored_inbound_group_session.dart';
-import 'package:matrix/matrix.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
+
+import '../../matrix.dart';
+import 'pickle_key.dart';
+import 'stored_inbound_group_session.dart';
 
 class SessionKey {
   /// The raw json content of the key
@@ -100,8 +101,9 @@ class SessionKey {
           pickleKey: utf8.encode(key),
         );
       } catch (_) {
+        // Left invalid: callers skip it via isValid, so a broken row can't
+        // block a valid key from replacing it.
         Logs().e('[Vodozemac] Unable to unpickle inboundGroupSession', e, s);
-        rethrow;
       }
     }
   }

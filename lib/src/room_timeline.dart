@@ -20,8 +20,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
-import 'package:matrix/matrix.dart';
-import 'package:matrix/src/models/timeline_chunk.dart';
+import '../matrix.dart';
 
 /// Represents the main timeline of a room.
 class RoomTimeline extends Timeline {
@@ -142,6 +141,9 @@ class RoomTimeline extends Timeline {
       direction: Direction.b,
       historyCount: historyCount,
       filter: filter,
+      inMemoryOnly:
+          room.membership == Membership.leave &&
+          room.client.syncFilter.room?.includeLeave != true,
     );
     isRequestingHistory = false;
   }
@@ -262,6 +264,7 @@ class RoomTimeline extends Timeline {
     int historyCount = Room.defaultHistoryCount,
     required Direction direction,
     StateFilter? filter,
+    bool inMemoryOnly = false,
   }) async {
     onUpdate?.call();
 
@@ -310,7 +313,7 @@ class RoomTimeline extends Timeline {
         _fetchedAllDatabaseEvents = true;
         Logs().i('No more events found in the store. Request from server...');
 
-        if (isFragmentedTimeline) {
+        if (isFragmentedTimeline || inMemoryOnly) {
           await getRoomEvents(
             historyCount: historyCount,
             direction: direction,
@@ -436,6 +439,17 @@ class RoomTimeline extends Timeline {
         onInsert?.call(i);
       }
     }
+
+    await Future.wait(
+      newEvents
+          .where((event) => event.type == PollEventContent.startType)
+          .map(
+            (event) => fetchAggregatedEvents(
+              event.eventId,
+              RelationshipTypes.reference,
+            ),
+          ),
+    );
 
     if (onUpdate != null) {
       onUpdate!();

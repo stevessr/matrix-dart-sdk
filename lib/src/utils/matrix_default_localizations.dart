@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:matrix/matrix.dart';
+import '../../matrix.dart';
 
 class MatrixDefaultLocalizations extends MatrixLocalizations {
   const MatrixDefaultLocalizations();
@@ -139,9 +139,6 @@ class MatrixDefaultLocalizations extends MatrixLocalizations {
       '$senderName banned $targetName';
 
   @override
-  String get needPantalaimonWarning => 'Need pantalaimon';
-
-  @override
   String get noPermission => 'No permission';
 
   @override
@@ -186,7 +183,8 @@ class MatrixDefaultLocalizations extends MatrixLocalizations {
   String get unknownEncryptionAlgorithm => 'Unknown encryption algorithm';
 
   @override
-  String unknownEvent(String senderName, String typeKey) => 'Unknown event $typeKey';
+  String unknownEvent(String senderName, String typeKey) =>
+      'Unknown event $typeKey';
 
   @override
   String userLeftTheChat(String targetName) => '$targetName left the chat';
@@ -311,4 +309,8 @@ class MatrixDefaultLocalizations extends MatrixLocalizations {
 
   @override
   String get pollHasBeenEnded => 'Poll has been ended';
+
+  @override
+  String incomingCallFrom(String senderName) =>
+      'Incoming call from $senderName';
 }

@@ -1,8 +1,6 @@
 import 'dart:async';
 
-import 'package:matrix/matrix.dart';
-import 'package:matrix/src/models/timeline_chunk.dart';
-import 'package:matrix/src/thread.dart';
+import '../matrix.dart';
 
 class ThreadTimeline extends Timeline {
   final Thread thread;

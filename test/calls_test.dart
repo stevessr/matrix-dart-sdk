@@ -36,6 +36,18 @@ class MockMutatingGroupCallSession extends GroupCallSession {
   }
 }
 
+class ParticipantsAtJoinBackend extends MeshBackend {
+  List<CallParticipant>? participantsAtJoin;
+
+  @override
+  Future<void> onNewParticipant(
+    GroupCallSession groupCall,
+    List<CallParticipant> anyJoined,
+  ) async {
+    participantsAtJoin = groupCall.participants;
+  }
+}
+
 void main() {
   late Client matrix;
   late Room room;
@@ -1089,6 +1101,64 @@ void main() {
       );
 
       test(
+        'onNewParticipant already sees the joiners among the participants',
+        () async {
+          final backend = ParticipantsAtJoinBackend();
+          final groupCall = GroupCallSession.withAutoGenId(
+            room,
+            voip,
+            backend,
+            'm.call',
+            'm.room',
+            'test_joiner_keys',
+          );
+          await backend.initLocalStream(groupCall);
+          groupCall.setState(GroupCallState.entered);
+
+          for (final (userId, deviceId) in [
+            (matrix.userID!, matrix.deviceID!),
+            ('@joiner:example.com', 'JOINER_DEVICE'),
+          ]) {
+            room.setState(
+              Event(
+                room: room,
+                eventId: 'mem_$deviceId',
+                originServerTs: DateTime.now(),
+                type: EventTypes.GroupCallMember,
+                content: {
+                  'memberships': [
+                    CallMembership(
+                      userId: userId,
+                      roomId: room.id,
+                      callId: 'test_joiner_keys',
+                      application: 'm.call',
+                      scope: 'm.room',
+                      backend: MeshBackend(),
+                      deviceId: deviceId,
+                      expiresTs: DateTime.now()
+                          .add(Duration(hours: 1))
+                          .millisecondsSinceEpoch,
+                      membershipId: 'session_$deviceId',
+                      voip: voip,
+                    ).toJson(),
+                  ],
+                },
+                senderId: userId,
+                stateKey: userId,
+              ),
+            );
+          }
+
+          await groupCall.onMemberStateChanged();
+
+          expect(
+            backend.participantsAtJoin?.map((p) => p.deviceId),
+            contains('JOINER_DEVICE'),
+          );
+        },
+      );
+
+      test(
         'sendMemberStateEvent resend loop keeps firing after call is entered',
         () async {
           final shortTimerVoip = VoIP(
@@ -1183,14 +1253,14 @@ void main() {
           final api = FakeMatrixApi.currentApi!;
           // no already scheduled delayed events
           api.api['GET']!['/client/unstable/org.matrix.msc4140/delayed_events'] =
-              (var req) => {'delayed_events': []};
+              (req) => {'delayed_events': []};
           // the delayed leave state event returns a known delay id
           api.api['PUT']!['/client/v3/rooms/${Uri.encodeComponent(room.id)}/state/${Uri.encodeComponent(EventTypes.GroupCallMember)}/${Uri.encodeComponent(matrix.userID!)}?org.matrix.msc4140.delay=400'] =
-              (var req) => {'delay_id': 'faildelayid'};
+              (req) => {'delay_id': 'faildelayid'};
           // every restart heartbeat fails because the delayed event is gone
           var restartCalls = 0;
           api.api['POST']!['/client/unstable/org.matrix.msc4140/delayed_events/faildelayid'] =
-              (var req) {
+              (req) {
                 restartCalls++;
                 return {
                   'errcode': 'M_NOT_FOUND',

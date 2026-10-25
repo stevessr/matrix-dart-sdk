@@ -6,15 +6,16 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
-import 'package:matrix/encryption/encryption.dart';
-import 'package:matrix/encryption/utils/base64_unpadded.dart';
-import 'package:matrix/encryption/utils/outbound_group_session.dart';
-import 'package:matrix/encryption/utils/pickle_key.dart';
-import 'package:matrix/encryption/utils/session_key.dart';
-import 'package:matrix/encryption/utils/stored_inbound_group_session.dart';
-import 'package:matrix/matrix.dart';
-import 'package:matrix/src/utils/run_in_root.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
+
+import '../matrix.dart';
+import '../src/utils/run_in_root.dart';
+import 'encryption.dart';
+import 'utils/base64_unpadded.dart';
+import 'utils/outbound_group_session.dart';
+import 'utils/pickle_key.dart';
+import 'utils/session_key.dart';
+import 'utils/stored_inbound_group_session.dart';
 
 const megolmKey = EventTypes.MegolmBackup;
 
@@ -93,7 +94,7 @@ class KeyManager {
         senderClaimedKeys_['ed25519'] = device.ed25519Key!;
       }
     }
-    final oldSession = getInboundGroupSession(roomId, sessionId);
+    final oldSession = await loadInboundGroupSession(roomId, sessionId);
     if (content['algorithm'] != AlgorithmTypes.megolmV1AesSha2) {
       return;
     }
@@ -286,7 +287,8 @@ class KeyManager {
         dbSess.sessionId != sessionId) {
       return null;
     }
-    return roomInboundGroupSessions[sessionId] = dbSess;
+    // A session set during the await is newer than the database row.
+    return roomInboundGroupSessions[sessionId] ??= dbSess;
   }
 
   Map<String, Map<String, bool>> _getDeviceKeyIdMap(
@@ -415,7 +417,7 @@ class KeyManager {
 
           // check if any new devices need keys
           final newDevices = newDeviceIds.difference(oldDeviceIds);
-          if (newDeviceIds.isNotEmpty) {
+          if (newDevices.isNotEmpty) {
             devicesToReceive.addAll(
               newDeviceKeys.where(
                 (d) => d.userId == userId && newDevices.contains(d.deviceId),

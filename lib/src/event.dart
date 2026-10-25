@@ -9,12 +9,13 @@ import 'dart:typed_data';
 import 'package:collection/collection.dart';
 import 'package:html/parser.dart';
 import 'package:http/http.dart' as http;
-import 'package:matrix/matrix.dart';
-import 'package:matrix/src/utils/file_send_request_credentials.dart';
-import 'package:matrix/src/utils/html_to_text.dart';
-import 'package:matrix/src/utils/markdown.dart';
-import 'package:matrix/src/utils/multipart_request_progress.dart';
 import 'package:mime/mime.dart';
+
+import '../matrix.dart';
+import 'utils/file_send_request_credentials.dart';
+import 'utils/html_to_text.dart';
+import 'utils/markdown.dart';
+import 'utils/multipart_request_progress.dart';
 
 abstract class RelationshipTypes {
   static const String edit = 'm.replace';
@@ -66,6 +67,9 @@ class Event extends MatrixEvent {
 
   String? get transactionId => unsigned?.tryGet<String>('transaction_id');
 
+  Map<String, Object?>? get prevContent =>
+      unsigned?.tryGetMap<String, Object?>('prev_content');
+
   Event({
     this.status = defaultStatus,
     required Map<String, dynamic> super.content,
@@ -74,7 +78,6 @@ class Event extends MatrixEvent {
     required super.senderId,
     required DateTime originServerTs,
     Map<String, dynamic>? unsigned,
-    Map<String, dynamic>? prevContent,
     String? stateKey,
     super.redacts,
     required this.room,
@@ -87,21 +90,6 @@ class Event extends MatrixEvent {
        ) {
     this.eventId = eventId;
     this.unsigned = unsigned;
-    // synapse unfortunately isn't following the spec and tosses the prev_content
-    // into the unsigned block.
-    // Currently we are facing a very strange bug in web which is impossible to debug.
-    // It may be because of this line so we put this in try-catch until we can fix it.
-    try {
-      this.prevContent = (prevContent != null && prevContent.isNotEmpty)
-          ? prevContent
-          : (unsigned != null &&
-                unsigned.containsKey('prev_content') &&
-                unsigned['prev_content'] is Map)
-          ? unsigned['prev_content']
-          : null;
-    } catch (_) {
-      // A strange bug in dart web makes this crash
-    }
     this.stateKey = stateKey;
 
     // Mark event as failed to send if status is `sending` and event is older
@@ -179,7 +167,6 @@ class Event extends MatrixEvent {
           senderId: matrixEvent.senderId,
           originServerTs: matrixEvent.originServerTs,
           unsigned: matrixEvent.unsigned,
-          prevContent: matrixEvent.prevContent,
           stateKey: matrixEvent.stateKey,
           redacts: matrixEvent.redacts,
           room: room,
@@ -189,10 +176,18 @@ class Event extends MatrixEvent {
   factory Event.fromJson(Map<String, dynamic> jsonPayload, Room room) {
     final content = Event.getMapFromPayload(jsonPayload['content']);
     final unsigned = Event.getMapFromPayload(jsonPayload['unsigned']);
-    final prevContent = Event.getMapFromPayload(jsonPayload['prev_content']);
     final originalSource = Event.getMapFromPayload(
       jsonPayload['original_source'],
     );
+
+    // Previous implementations have defined prev_content on the top level:
+    final topLevelPrevContent = Event.getMapFromPayload(
+      jsonPayload['prev_content'],
+    );
+    if (topLevelPrevContent.isNotEmpty) {
+      unsigned['prev_content'] ??= topLevelPrevContent;
+    }
+
     return Event(
       status: eventStatusFromInt(
         jsonPayload['status'] ??
@@ -200,7 +195,6 @@ class Event extends MatrixEvent {
             defaultStatus.intValue,
       ),
       stateKey: jsonPayload['state_key'],
-      prevContent: prevContent,
       content: content,
       type: jsonPayload['type'],
       eventId: jsonPayload['event_id'] ?? '',
@@ -262,7 +256,6 @@ class Event extends MatrixEvent {
 
   void setRedactionEvent(Event redactedBecause) {
     unsigned = {'redacted_because': redactedBecause.toJson()};
-    prevContent = null;
     _originalSource = null;
     final contentKeyWhiteList = <String>[];
     switch (type) {
@@ -428,6 +421,14 @@ class Event extends MatrixEvent {
     room.client.onCancelSendEvent.add(eventId);
   }
 
+  /// The name a thumbnail of the file [filename] is stored under. Only gets a
+  /// file extension if the mimetype of the thumbnail is actually known,
+  /// instead of guessing one.
+  String _thumbnailFileName(String filename) {
+    final extension = extensionFromMime(thumbnailMimetype);
+    return '$filename.thumbnail${extension == null ? '' : '.$extension'}';
+  }
+
   Future<MatrixFile?> _getCachedFile({bool getThumbnail = false}) async {
     if (transactionId == null) return null;
 
@@ -440,7 +441,7 @@ class Event extends MatrixEvent {
       if (thumbnailBytes != null) {
         return MatrixImageFile(
           bytes: thumbnailBytes,
-          name: '$filename.thumbnail.${extensionFromMime(thumbnailMimetype)}',
+          name: _thumbnailFileName(filename),
           mimeType: thumbnailMimetype,
           width: thumbnailInfoMap.tryGet<int>('w'),
           height: thumbnailInfoMap.tryGet<int>('h'),
@@ -935,9 +936,7 @@ class Event extends MatrixEvent {
 
     return MatrixFile(
       bytes: uint8list,
-      name: useThumbnail
-          ? '$filename.thumbnail.${extensionFromMime(thumbnailMimetype)}'
-          : filename,
+      name: useThumbnail ? _thumbnailFileName(filename) : filename,
       mimeType: useThumbnail ? thumbnailMimetype : attachmentMimetype,
     );
   }

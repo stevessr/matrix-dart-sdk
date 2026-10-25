@@ -4,7 +4,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:matrix/matrix.dart';
@@ -878,7 +877,64 @@ void main() {
     });
 
     test('invite', () async {
-      await room.invite('Testname');
+      final inviteCompleter = Completer();
+      room
+          .invite('@testuser:example.com', waitForSync: true)
+          .then(inviteCompleter.complete);
+      await Future.delayed(const Duration(seconds: 1));
+      expect(inviteCompleter.isCompleted, false);
+      await room.client.handleSync(
+        SyncUpdate(
+          nextBatch: '',
+          rooms: RoomsUpdate(
+            join: {
+              room.id: JoinedRoomUpdate(
+                timeline: TimelineUpdate(
+                  events: [
+                    MatrixEvent(
+                      roomId: room.id,
+                      type: EventTypes.RoomMember,
+                      content: {'membership': 'invite'},
+                      senderId: room.client.userID!,
+                      stateKey: '@testuser:example.com',
+                      eventId: '\$abcdfake',
+                      originServerTs: DateTime.now(),
+                    ),
+                  ],
+                ),
+              ),
+            },
+          ),
+        ),
+      );
+      await inviteCompleter.future.timeout(const Duration(seconds: 1));
+      expect(inviteCompleter.isCompleted, true);
+    });
+
+    test('join and leave wait for sync', () async {
+      final room = Room(id: '!localpart:example.com', client: matrix);
+      Future<void> expectWaitsForSync(
+        Future<void> action,
+        RoomsUpdate rooms,
+      ) async {
+        var done = false;
+        unawaited(action.then((_) => done = true));
+        await Future.delayed(const Duration(milliseconds: 100));
+        expect(done, isFalse);
+        await matrix.handleSync(SyncUpdate(nextBatch: '', rooms: rooms));
+        await Future.delayed(Duration.zero);
+        matrix.onSyncStatus.add(const SyncStatusUpdate(SyncStatus.finished));
+        await action.timeout(const Duration(seconds: 1));
+      }
+
+      await expectWaitsForSync(
+        room.leave(waitForSync: true),
+        RoomsUpdate(leave: {room.id: LeftRoomUpdate()}),
+      );
+      await expectWaitsForSync(
+        room.join(waitForSync: true),
+        RoomsUpdate(join: {room.id: JoinedRoomUpdate()}),
+      );
     });
 
     test('setPower', () async {
@@ -899,7 +955,8 @@ void main() {
 
     test('getParticipants', () async {
       var userList = room.getParticipants();
-      expect(userList.length, 5);
+      // includes @testuser:example.com invited in the invite test
+      expect(userList.length, 6);
       // add new user
       room.setState(
         Event(
@@ -913,8 +970,8 @@ void main() {
         ),
       );
       userList = room.getParticipants();
-      expect(userList.length, 6);
-      expect(userList[5].displayName, 'alice');
+      expect(userList.length, 7);
+      expect(userList[6].displayName, 'alice');
     });
 
     test('addToDirectChat', () async {
@@ -973,9 +1030,223 @@ void main() {
       expect(nonDmRoom.directChatMatrixID, isNull);
     });
 
+    test('partial DM keeps hero avatar in sync', () async {
+      final dmRoom = matrix.getRoomById('!726s6s6q:example.com')!;
+      expect(dmRoom.partial, true);
+      const bobId = '@bob:example.com';
+
+      // Restore m.direct after earlier tests may have cleared it.
+      await matrix.handleSync(
+        SyncUpdate.fromJson(
+          jsonDecode('''
+          {
+            "next_batch": "sync_restore_dm",
+            "account_data": {
+              "events": [{
+                "type": "m.direct",
+                "content": {"@bob:example.com": ["!726s6s6q:example.com"]}
+              }]
+            }
+          }
+        '''),
+        ),
+      );
+      expect(dmRoom.directChatMatrixID, bobId);
+
+      // Hero already loaded in memory (room list) with an old avatar.
+      dmRoom.setState(
+        Event(
+          senderId: bobId,
+          type: EventTypes.RoomMember,
+          room: dmRoom,
+          eventId: '\$bob_old_avatar',
+          originServerTs: DateTime.fromMillisecondsSinceEpoch(1000),
+          content: {
+            'membership': 'join',
+            'displayname': 'Bob',
+            'avatar_url': 'mxc://example.com/old',
+          },
+          stateKey: bobId,
+        ),
+      );
+      expect(dmRoom.avatar.toString(), 'mxc://example.com/old');
+
+      // Avatar change arrives via sync while the room stays partial.
+      await matrix.handleSync(
+        SyncUpdate(
+          nextBatch: 'sync_bob_avatar',
+          rooms: RoomsUpdate(
+            join: {
+              dmRoom.id: JoinedRoomUpdate(
+                timeline: TimelineUpdate(
+                  events: [
+                    MatrixEvent(
+                      type: EventTypes.RoomMember,
+                      senderId: bobId,
+                      eventId: '\$bob_new_avatar',
+                      originServerTs: DateTime.fromMillisecondsSinceEpoch(2000),
+                      stateKey: bobId,
+                      content: {
+                        'membership': 'join',
+                        'displayname': 'Bob',
+                        'avatar_url': 'mxc://example.com/new',
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            },
+          ),
+        ),
+      );
+      expect(dmRoom.partial, true);
+      expect(
+        dmRoom.getState(EventTypes.RoomMember, bobId)?.content['avatar_url'],
+        'mxc://example.com/new',
+      );
+      expect(dmRoom.avatar.toString(), 'mxc://example.com/new');
+
+      // Members not already in memory must still be skipped while partial.
+      const unknownId = '@unknown:example.com';
+      await matrix.handleSync(
+        SyncUpdate(
+          nextBatch: 'sync_unknown_member',
+          rooms: RoomsUpdate(
+            join: {
+              dmRoom.id: JoinedRoomUpdate(
+                state: [
+                  MatrixEvent(
+                    type: EventTypes.RoomMember,
+                    senderId: unknownId,
+                    eventId: '\$unknown_join',
+                    originServerTs: DateTime.fromMillisecondsSinceEpoch(3000),
+                    stateKey: unknownId,
+                    content: {
+                      'membership': 'join',
+                      'displayname': 'Unknown',
+                      'avatar_url': 'mxc://example.com/unknown',
+                    },
+                  ),
+                ],
+              ),
+            },
+          ),
+        ),
+      );
+      expect(dmRoom.getState(EventTypes.RoomMember, unknownId), isNull);
+
+      // Stale in-memory hero + newer DB row: requestUser must prefer DB.
+      dmRoom.setState(
+        Event(
+          senderId: bobId,
+          type: EventTypes.RoomMember,
+          room: dmRoom,
+          eventId: '\$bob_stale_memory',
+          originServerTs: DateTime.fromMillisecondsSinceEpoch(4000),
+          content: {
+            'membership': 'join',
+            'displayname': 'Bob',
+            'avatar_url': 'mxc://example.com/stale',
+          },
+          stateKey: bobId,
+        ),
+      );
+      await matrix.database.storeEventUpdate(
+        dmRoom.id,
+        Event(
+          senderId: bobId,
+          type: EventTypes.RoomMember,
+          room: dmRoom,
+          eventId: '\$bob_db_fresh',
+          originServerTs: DateTime.fromMillisecondsSinceEpoch(5000),
+          content: {
+            'membership': 'join',
+            'displayname': 'Bob',
+            'avatar_url': 'mxc://example.com/from_db',
+          },
+          stateKey: bobId,
+        ),
+        EventUpdateType.state,
+        matrix,
+      );
+
+      final refreshed = await dmRoom.requestUser(
+        bobId,
+        requestState: false,
+        requestProfile: false,
+      );
+      expect(refreshed?.avatarUrl.toString(), 'mxc://example.com/from_db');
+      expect(dmRoom.avatar.toString(), 'mxc://example.com/from_db');
+    });
+
+    test('partial requestUser does not loop on leave prev_content', () async {
+      final dmRoom = matrix.getRoomById('!726s6s6q:example.com')!;
+      expect(dmRoom.partial, true);
+      const leftId = '@left:example.com';
+
+      final leftMember = Event(
+        senderId: leftId,
+        type: EventTypes.RoomMember,
+        room: dmRoom,
+        eventId: '\$left_member',
+        originServerTs: DateTime.fromMillisecondsSinceEpoch(6000),
+        content: {'membership': 'leave'},
+        unsigned: {
+          'prev_content': {
+            'membership': 'join',
+            'displayname': 'Left User',
+            'avatar_url': 'mxc://example.com/left',
+          },
+        },
+        stateKey: leftId,
+      );
+
+      // Memory and DB both have the leave member with profile only in prev_content.
+      dmRoom.setState(leftMember);
+      await matrix.database.storeEventUpdate(
+        dmRoom.id,
+        leftMember,
+        EventUpdateType.state,
+        matrix,
+      );
+
+      final called = <String>[];
+      // ignore: deprecated_member_use_from_same_package
+      final subscription = dmRoom.onUpdate.stream.listen(called.add);
+
+      final first = await dmRoom.requestUser(
+        leftId,
+        requestState: false,
+        requestProfile: false,
+      );
+      expect(first?.displayName, 'Left User');
+      expect(first?.avatarUrl.toString(), 'mxc://example.com/left');
+
+      await Future.delayed(Duration(milliseconds: 1));
+      final updatesAfterFirst = called.length;
+
+      final second = await dmRoom.requestUser(
+        leftId,
+        requestState: false,
+        requestProfile: false,
+      );
+      expect(second?.displayName, 'Left User');
+      expect(second?.avatarUrl.toString(), 'mxc://example.com/left');
+
+      await Future.delayed(Duration(milliseconds: 1));
+      expect(
+        called.length,
+        updatesAfterFirst,
+        reason:
+            'requestUser must not re-emit onUpdate when leave profile lives in prev_content',
+      );
+
+      await subscription.cancel();
+    });
+
     test('getTimeline', () async {
       final timeline = await room.getTimeline();
-      expect(timeline.events.length, 19);
+      expect(timeline.events.length, 20);
     });
 
     test('Refresh last event', () async {
@@ -1131,7 +1402,7 @@ void main() {
     test('sendEvent with user mention', () async {
       FakeMatrixApi.calledEndpoints.clear();
       final resp = await room.sendTextEvent(
-        'Hello world @[Alice Margatroid]',
+        'Hello world @[Alice Margatroid] @bob:invalid~server',
         addMentions: true,
         txid: 'testtxid',
       );
@@ -1367,10 +1638,12 @@ void main() {
 
       const body = 'Middle of the ocean';
       const geoUri = 'geo:0.0,0.0';
+      final ts = DateTime.now();
       final dynamic resp = await room.sendLocation(
         body,
         geoUri,
         txid: 'testtxid',
+        ts: ts,
       );
       expect(resp?.startsWith('\$event'), true);
 
@@ -1382,6 +1655,9 @@ void main() {
         'msgtype': 'm.location',
         'body': body,
         'geo_uri': geoUri,
+        'org.matrix.msc3488.location': {'uri': 'geo:0.0,0.0'},
+        'org.matrix.msc3488.asset': {'type': 'm.self'},
+        'org.matrix.msc3488.ts': ts.millisecondsSinceEpoch,
       });
     });
 
@@ -1428,16 +1704,16 @@ void main() {
       FakeMatrixApi
               .currentApi!
               .api['PUT']!['/client/v3/rooms/!video%3Aserver.abc/send/m.room.message/testtxid'] =
-          (var req) => {'event_id': '\$event${FakeMatrixApi.eventCounter++}'};
+          (req) => {'event_id': '\$event${FakeMatrixApi.eventCounter++}'};
       FakeMatrixApi
           .currentApi!
-          .api['POST']!['/media/v3/upload?filename=file.mp4'] = (var req) => {
+          .api['POST']!['/media/v3/upload?filename=file.mp4'] = (req) => {
         'content_uri': 'mxc://example.com/videoTestMxcUri',
       };
       FakeMatrixApi
               .currentApi!
               .api['POST']!['/media/v3/upload?filename=file.mp4.thumbnail.jpg'] =
-          (var req) => {'content_uri': 'mxc://example.com/videoThumbMxcUri'};
+          (req) => {'content_uri': 'mxc://example.com/videoThumbMxcUri'};
       MatrixVideoThumbnailArguments? receivedArguments;
       matrix.customVideoThumbnailGenerator = (arguments) async {
         receivedArguments = arguments;
@@ -1561,7 +1837,7 @@ void main() {
       FakeMatrixApi
               .currentApi!
               .api['PUT']!['/client/v3/rooms/!video%3Aserver.abc/send/m.room.message/testtxid'] =
-          (var req) => {'event_id': '\$event${FakeMatrixApi.eventCounter++}'};
+          (req) => {'event_id': '\$event${FakeMatrixApi.eventCounter++}'};
       matrix.customVideoThumbnailGenerator = (arguments) async =>
           throw Exception('Unable to decode video');
 
@@ -1950,10 +2226,7 @@ void main() {
       room.summary.mJoinedMemberCount = 3;
 
       var matrixToLink = await room.matrixToInviteLink();
-      expect(
-        matrixToLink.toString(),
-        'matrix:r/testalias:example.com',
-      );
+      expect(matrixToLink.toString(), 'matrix:r/testalias:example.com');
 
       room.setState(
         Event(
@@ -1997,8 +2270,9 @@ void main() {
       try {
         await room.sendTextEvent(
           txid: 'event_too_large',
-          // data just bigger than maxBodySize
-          base64Encode(List<int>.generate(60001, (i) => Random().nextInt(256))),
+          // data just bigger than maxBodySize. Fixed, so it never starts with
+          // `/` (a command, nothing sent); spaces keep markdown parsing fast.
+          'x ' * 30001,
         );
       } catch (e) {
         expect(e.runtimeType, EventTooLarge);
