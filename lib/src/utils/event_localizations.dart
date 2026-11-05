@@ -4,8 +4,8 @@
 
 import 'package:collection/collection.dart';
 
-import 'package:matrix/encryption.dart';
-import 'package:matrix/matrix.dart';
+import '../../encryption.dart';
+import '../../matrix.dart';
 
 abstract class EventLocalizations {
   // As we need to create the localized body off of a different set of parameters, we
@@ -52,6 +52,12 @@ abstract class EventLocalizations {
         return i18n.sentASticker(
           event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
         );
+      case MessageTypes.Gallery:
+        return body.isEmpty
+            ? i18n.sentAPicture(
+                event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
+              )
+            : body;
       case MessageTypes.Emote:
         return '* $body';
       case EventTypes.KeyVerificationRequest:
@@ -76,6 +82,10 @@ abstract class EventLocalizations {
         );
       case EventTypes.KeyVerificationStart:
         return i18n.startedKeyVerification(
+          event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
+        );
+      case RtcNotificationContent.eventType:
+        return i18n.incomingCallFrom(
           event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
         );
       case MessageTypes.BadEncrypted:
@@ -259,13 +269,9 @@ abstract class EventLocalizations {
       }
     },
     EventTypes.Encryption: (event, i18n, body) {
-      var localizedBody = i18n.activatedEndToEndEncryption(
+      return i18n.activatedEndToEndEncryption(
         event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
       );
-      if (event.room.client.encryptionEnabled == false) {
-        localizedBody += '. ${i18n.needPantalaimonWarning}';
-      }
-      return localizedBody;
     },
     EventTypes.CallAnswer: (event, i18n, body) => i18n.answeredTheCall(
       event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),

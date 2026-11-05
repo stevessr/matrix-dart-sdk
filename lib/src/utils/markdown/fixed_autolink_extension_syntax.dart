@@ -3,10 +3,10 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:markdown/markdown.dart';
+// ignore: implementation_imports
 import 'package:markdown/src/charcode.dart';
-import 'package:markdown/src/inline_parser.dart';
+// ignore: implementation_imports
 import 'package:markdown/src/util.dart';
-import 'package:markdown/src/inline_syntaxes/inline_syntax.dart';
 
 /// Matches autolinks like `http://foo.com` and `foo@bar.com`.
 class AutolinkExtensionSyntaxFix extends InlineSyntax {
@@ -43,7 +43,7 @@ class AutolinkExtensionSyntaxFix extends InlineSyntax {
       r'[-_.+a-z0-9]+@(?:[-_a-z0-9]+\.)+[-_a-z0-9]*[a-z0-9]';
 
   AutolinkExtensionSyntaxFix()
-      : super('($_linkPattern)|($_emailPattern)', caseSensitive: false);
+    : super('($_linkPattern)|($_emailPattern)', caseSensitive: false);
 
   @override
   bool tryMatch(InlineParser parser, [int? startMatchPos]) {
@@ -107,8 +107,7 @@ class AutolinkExtensionSyntaxFix extends InlineSyntax {
       destination = Uri.encodeFull(destination);
     }
 
-    final anchor = Element.text('a', text)
-      ..attributes['href'] = destination;
+    final anchor = Element.text('a', text)..attributes['href'] = destination;
 
     parser
       ..addNode(anchor)

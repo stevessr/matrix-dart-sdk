@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:matrix/matrix.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:test/test.dart';
 
 import 'fake_database.dart';
@@ -59,6 +60,19 @@ void main() {
         await database.deleteFromToDeviceQueue(toDeviceQueueIndex);
         final toDeviceQueue = await database.getToDeviceEventQueue();
         expect(toDeviceQueue.isEmpty, true);
+      });
+      test('insertIntoToDeviceQueue twice in the same millisecond', () async {
+        // Both ids are computed synchronously before the first await.
+        final ids = await Future.wait([
+          database.insertIntoToDeviceQueue('m.test', 'txnId1', '{}'),
+          database.insertIntoToDeviceQueue('m.test', 'txnId2', '{}'),
+        ]);
+        expect(ids.toSet().length, 2);
+        final toDeviceQueue = await database.getToDeviceEventQueue();
+        expect(toDeviceQueue.map((e) => e.txnId).toSet(), {'txnId1', 'txnId2'});
+        for (final id in ids) {
+          await database.deleteFromToDeviceQueue(id);
+        }
       });
       test('storeFile and deleteFile', () async {
         await database.storeFile(
@@ -161,20 +175,19 @@ void main() {
       test('getClient', () async {
         await database.getClient('name');
       });
-      test('insertClient', () async {
+      test('storeClient', () async {
         final now = DateTime.now();
-        await database.insertClient(
-          'name',
-          'homeserverUrl',
-          'token',
-          now,
-          'refresh_token',
-          'userId',
-          'deviceId',
-          'deviceName',
-          'prevBatch',
-          'olmAccount',
-          'abcd1234',
+        await database.storeClient(
+          homeserverUrl: 'homeserverUrl',
+          token: 'token',
+          tokenExpiresAt: now,
+          refreshToken: 'refresh_token',
+          userId: 'userId',
+          deviceId: 'deviceId',
+          deviceName: 'deviceName',
+          prevBatch: 'prevBatch',
+          olmAccount: 'olmAccount',
+          oidcClientId: 'abcd1234',
         );
 
         final client = await database.getClient('name');
@@ -183,22 +196,21 @@ void main() {
           client?['token_expires_at'],
           now.millisecondsSinceEpoch.toString(),
         );
-      });
-      test('updateClient', () async {
-        await database.updateClient(
-          'homeserverUrl',
-          'token_different',
-          DateTime.now(),
-          'refresh_token',
-          'userId',
-          'deviceId',
-          'deviceName',
-          'prevBatch',
-          'olmAccount',
-          'abcd1234',
+
+        await database.storeClient(
+          homeserverUrl: 'homeserverUrl',
+          token: 'token_different',
+          tokenExpiresAt: DateTime.now(),
+          refreshToken: 'refresh_token',
+          userId: 'userId',
+          deviceId: 'deviceId',
+          deviceName: 'deviceName',
+          prevBatch: 'prevBatch',
+          olmAccount: 'olmAccount',
+          oidcClientId: 'abcd1234',
         );
-        final client = await database.getClient('name');
-        expect(client?['token'], 'token_different');
+        final updatedClient = await database.getClient('name');
+        expect(updatedClient?['token'], 'token_different');
       });
       test('updateClientKeys', () async {
         await database.updateClientKeys('olmAccount2');
@@ -254,6 +266,8 @@ void main() {
             'origin_server_ts': DateTime.now().millisecondsSinceEpoch,
             'event_id': '\$event:example.com',
             'sender': '@bob:example.org',
+            // Synced later in getEventList.
+            'unsigned': {messageSendingStatusKey: EventStatus.sent.intValue},
           }),
           EventUpdateType.timeline,
           Client('testclient', database: await getMatrixSdkDatabase()),
@@ -385,16 +399,31 @@ void main() {
         expect(event?.type, EventTypes.Message);
       });
       test('getEventList', () async {
-        final events = await database.getEventList(
-          Room(
-            id: '!testroom:example.com',
-            client: Client(
-              'testclient',
-              database: await getMatrixSdkDatabase(),
-            ),
-          ),
+        final room = Room(
+          id: '!testroom:example.com',
+          client: Client('testclient', database: await getMatrixSdkDatabase()),
         );
-        expect(events.single.type, EventTypes.Message);
+        // A newer event arrives, then the sent event comes down the sync and
+        // must move to the front.
+        for (final eventId in ['\$other:example.com', '\$event:example.com']) {
+          await database.storeEventUpdate(
+            room.id,
+            MatrixEvent(
+              type: EventTypes.Message,
+              content: {},
+              senderId: '@bob:example.org',
+              eventId: eventId,
+              originServerTs: DateTime.now(),
+            ),
+            EventUpdateType.timeline,
+            room.client,
+          );
+        }
+        final events = await database.getEventList(room);
+        expect(events.map((e) => e.eventId), [
+          '\$event:example.com',
+          '\$other:example.com',
+        ]);
       });
       test('getUser', () async {
         final user = await database.getUser(
@@ -591,44 +620,6 @@ void main() {
           Client('testclient', database: await getMatrixSdkDatabase()),
         );
       });
-      test('storeUserCrossSigningKey', () async {
-        await database.storeUserCrossSigningKey(
-          '@alice:example.com',
-          'publicKey',
-          jsonEncode({
-            'user_id': '@alice:example.com',
-            'usage': ['master'],
-            'keys': {'ed25519:publicKey': 'publicKey'},
-            'signatures': <String, Object?>{},
-          }),
-          false,
-          false,
-        );
-      });
-      test('setVerifiedUserCrossSigningKey', () async {
-        await database.setVerifiedUserCrossSigningKey(
-          true,
-          '@alice:example.com',
-          'publicKey',
-          trustOnFirstUseSince: DateTime(2000),
-        );
-      });
-      test('setBlockedUserCrossSigningKey', () async {
-        await database.setBlockedUserCrossSigningKey(
-          true,
-          '@alice:example.com',
-          'publicKey',
-        );
-      });
-      test('removeUserCrossSigningKey', () async {
-        await database.removeUserCrossSigningKey(
-          '@alice:example.com',
-          'publicKey',
-        );
-      });
-      test('storeUserDeviceKeysInfo', () async {
-        await database.storeUserDeviceKeysInfo('@alice:example.com', true);
-      });
       test('storeUserDeviceKeysInfo', () async {
         var cache = await database.getCustomCacheObject('test');
         expect(cache, null);
@@ -639,48 +630,6 @@ void main() {
         await database.clearCache();
         cache = await database.getCustomCacheObject('test');
         expect(cache, null);
-      });
-      test('storeUserDeviceKey', () async {
-        await database.storeUserDeviceKey(
-          '@alice:example.com',
-          'deviceId',
-          jsonEncode({
-            'user_id': '@alice:example.com',
-            'device_id': 'deviceId',
-            'algorithms': [
-              AlgorithmTypes.olmV1Curve25519AesSha2,
-              AlgorithmTypes.megolmV1AesSha2,
-            ],
-            'keys': {
-              'curve25519:deviceId':
-                  '3C5BFWi2Y8MaVvjM8M22DBmh24PmgR0nPvJOIArzgyI',
-              'ed25519:deviceId': 'lEuiRJBit0IG6nUf5pUzWTUEsRVVe/HJkoKuEww9ULI',
-            },
-            'signatures': {
-              '@alice:example.com': {
-                'ed25519:deviceId':
-                    'dSO80A01XiigH3uBiDVx/EjzaoycHcjq9lfQX0uWsqxl2giMIiSPR8a4d291W1ihKJL/a+myXS367WT6NAIcBA',
-              },
-            },
-          }),
-          false,
-          false,
-          0,
-        );
-      });
-      test('setVerifiedUserDeviceKey', () async {
-        await database.setVerifiedUserDeviceKey(
-          true,
-          '@alice:example.com',
-          'deviceId',
-        );
-      });
-      test('setBlockedUserDeviceKey', () async {
-        await database.setBlockedUserDeviceKey(
-          true,
-          '@alice:example.com',
-          'deviceId',
-        );
       });
       test('getStorePresences', () async {
         const userId = '@alice:example.com';
@@ -694,6 +643,20 @@ void main() {
         await database.storePresence(userId, presence);
         final storedPresence = await database.getPresence(userId);
         expect(presence.toJson(), storedPresence?.toJson());
+      });
+      test('storeDeviceKeysLists', () async {
+        final tmpClient = Client('test', database: database);
+        await database.storeDeviceKeysList(
+          DeviceKeysList('@alice:example.com', tmpClient),
+        );
+        final keys = await database.getDeviceKeysList(
+          '@alice:example.com',
+          tmpClient,
+        );
+        expect(keys?.userId, '@alice:example.com');
+        expect(keys?.outdated, true);
+        expect(keys?.crossSigningKeys, {});
+        expect(keys?.deviceKeys, {});
       });
       test('storeUserProfile', () async {
         final profile1 = await database.getUserProfile('@alice:example.com');
@@ -742,6 +705,138 @@ void main() {
         final reopenedDatabase = await getMatrixSdkDatabase();
         final dump = await reopenedDatabase.getAccountData();
         expect(dump.isEmpty, true);
+      });
+    });
+
+    group('Apply pragma key', () {
+      test('Apply pragma key', () async {
+        const path = ':memory:';
+        final factory = createDatabaseFactoryFfi();
+        final database = await factory.openDatabase(path);
+        final helper = SQfLiteEncryptionHelper(
+          factory: factory,
+          cipher: '1234',
+          path: path,
+        );
+        await helper.applyPragmaKey(
+          database,
+          ensureIncrementalAutoVacuum: true,
+        );
+      });
+    });
+    group('Database migrations', () {
+      test('Migrate from version 11', () async {
+        final sqliteDb = await databaseFactoryFfi.openDatabase(
+          ':memory:',
+          options: OpenDatabaseOptions(singleInstance: false),
+        );
+        for (final name in {
+          'box_client',
+          'box_user_device_keys',
+          'box_cross_signing_keys',
+          'box_user_device_keys_outdated',
+        }) {
+          sqliteDb.execute(
+            'CREATE TABLE IF NOT EXISTS $name (k TEXT PRIMARY KEY NOT NULL, v TEXT)',
+          );
+        }
+
+        await sqliteDb.insert('box_client', {
+          'k': 'version',
+          'v': '11',
+        }, conflictAlgorithm: .replace);
+
+        const userId = '@alice:example.com';
+        const deviceId = 'deviceId';
+        const publicKey = 'publicKey';
+
+        final deviceKeysContent = jsonEncode({
+          'user_id': userId,
+          'device_id': deviceId,
+          'algorithms': [
+            AlgorithmTypes.olmV1Curve25519AesSha2,
+            AlgorithmTypes.megolmV1AesSha2,
+          ],
+          'keys': {
+            'curve25519:$deviceId':
+                '3C5BFWi2Y8MaVvjM8M22DBmh24PmgR0nPvJOIArzgyI',
+            'ed25519:$deviceId': 'lEuiRJBit0IG6nUf5pUzWTUEsRVVe/HJkoKuEww9ULI',
+          },
+          'signatures': {
+            userId: {
+              'ed25519:$deviceId':
+                  'dSO80A01XiigH3uBiDVx/EjzaoycHcjq9lfQX0uWsqxl2giMIiSPR8a4d291W1ihKJL/a+myXS367WT6NAIcBA',
+            },
+          },
+        });
+        await sqliteDb.insert('box_user_device_keys', {
+          'k': TupleKey(userId, deviceId).toString(),
+          'v': jsonEncode({
+            'user_id': userId,
+            'device_id': deviceId,
+            'content': deviceKeysContent,
+            'verified': false,
+            'blocked': false,
+            'last_active': 0,
+          }),
+        });
+
+        final crossSigningKeyContent = jsonEncode({
+          'user_id': userId,
+          'usage': ['master'],
+          'keys': {'ed25519:$publicKey': publicKey},
+          'signatures': <String, Object?>{},
+        });
+        await sqliteDb.insert('box_cross_signing_keys', {
+          'k': TupleKey(userId, publicKey).toString(),
+          'v': jsonEncode({
+            'user_id': userId,
+            'public_key': publicKey,
+            'content': crossSigningKeyContent,
+            'verified': false,
+            'blocked': false,
+          }),
+        });
+
+        await sqliteDb.insert('box_user_device_keys_outdated', {
+          'k': userId,
+          'v': 'true',
+        });
+
+        final database = await MatrixSdkDatabase.init(
+          'unit_test.${DateTime.now().millisecondsSinceEpoch}',
+          database: sqliteDb,
+          sqfliteFactory: databaseFactoryFfi,
+        );
+
+        final deviceKeys = await database.getDeviceKeysList(
+          userId,
+          Client('testclient', database: database),
+          skipSignatureCheck: true,
+        );
+
+        expect(deviceKeys?.userId, userId);
+        expect(deviceKeys?.outdated, true);
+        expect(
+          deviceKeys?.deviceKeys['deviceId']!.toJson(),
+          jsonDecode(deviceKeysContent),
+        );
+
+        expect(deviceKeys?.crossSigningKeys.keys, {publicKey});
+        final crossSigningKey = deviceKeys?.crossSigningKeys[publicKey];
+        expect(crossSigningKey?.usage, ['master']);
+        expect(crossSigningKey?.ed25519Key, publicKey);
+
+        // Check if version is now 12:
+        final version = await database.database!.query(
+          'box_client',
+          columns: ['v'],
+          where: 'k = ?',
+          whereArgs: ['version'],
+        );
+        expect(version.first['v'], '12');
+
+        await database.close();
       });
     });
   }

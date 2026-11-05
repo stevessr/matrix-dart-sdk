@@ -5,11 +5,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:matrix/encryption/encryption.dart';
-import 'package:matrix/encryption/ssss.dart';
-import 'package:matrix/encryption/utils/base64_unpadded.dart';
-import 'package:matrix/matrix.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
+
+import '../matrix.dart';
+import 'encryption.dart';
+import 'ssss.dart';
+import 'utils/base64_unpadded.dart';
 
 class CrossSigning {
   final Encryption encryption;
@@ -69,6 +70,11 @@ class CrossSigning {
       await client.setAccountData(client.userID!, type, {});
     }
   }
+
+  bool get isSelfSigned =>
+      client.userDeviceKeys[client.userID]?.deviceKeys[client.deviceID]
+          ?.hasValidSignatureChain(verifiedByTheirMasterKey: true) ==
+      true;
 
   Future<void> selfSign({
     String? passphrase,

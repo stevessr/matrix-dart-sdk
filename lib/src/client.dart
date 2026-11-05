@@ -11,28 +11,51 @@ import 'dart:typed_data';
 import 'package:async/async.dart';
 import 'package:collection/collection.dart' show IterableExtension;
 import 'package:http/http.dart' as http;
-import 'package:matrix/encryption.dart';
-import 'package:matrix/matrix.dart' hide Result;
-import 'package:matrix/matrix_api_lite/generated/fixed_model.dart';
-import 'package:matrix/msc_extensions/msc_unpublished_custom_refresh_token_lifetime/msc_unpublished_custom_refresh_token_lifetime.dart';
-import 'package:matrix/src/models/timeline_chunk.dart';
-import 'package:matrix/src/utils/cached_stream_controller.dart';
-import 'package:matrix/src/utils/client_init_exception.dart';
-import 'package:matrix/src/utils/multilock.dart';
-import 'package:matrix/src/utils/request_and_cache.dart';
-import 'package:matrix/src/utils/run_benchmarked.dart';
-import 'package:matrix/src/utils/run_in_root.dart';
-import 'package:matrix/src/utils/sync_update_item_count.dart';
-import 'package:matrix/src/utils/try_get_push_rule.dart';
-import 'package:matrix/src/utils/versions_comparator.dart';
 import 'package:meta/meta.dart';
 import 'package:mime/mime.dart';
 import 'package:random_string/random_string.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
+import '../encryption.dart';
+import '../matrix.dart' hide Result;
+import '../matrix_api_lite/generated/fixed_model.dart';
+import '../msc_extensions/msc_unpublished_custom_refresh_token_lifetime/msc_unpublished_custom_refresh_token_lifetime.dart';
+import 'utils/cached_stream_controller.dart';
+import 'utils/client_init_exception.dart';
+import 'utils/multilock.dart';
+import 'utils/request_and_cache.dart';
+import 'utils/run_in_root.dart';
+import 'utils/sync_update_item_count.dart';
+import 'utils/try_get_push_rule.dart';
+import 'utils/versions_comparator.dart';
+
 typedef RoomSorter = int Function(Room a, Room b);
 
 enum LoginState { loggedIn, loggedOut, softLoggedOut }
+
+/// Why [Client.clear] dropped the local session.
+///
+/// `loggedOut` on its own cannot tell a deliberate sign out from one the SDK
+/// decided on, which makes unexpected sign outs hard to trace in the wild.
+enum SessionClearReason {
+  /// The user signed out through [Client.logout].
+  logout,
+
+  /// The session was moved to another device by [Client.exportDump].
+  exportDump,
+
+  /// [Client.init] failed and could not keep the session.
+  initFailed,
+
+  /// The homeserver refused to refresh an expired access token.
+  softLogoutRefreshFailed,
+
+  /// The homeserver rejected the access token and offered no way back.
+  unknownToken,
+
+  /// [Client.clear] was called directly, so only the caller knows why.
+  unspecified,
+}
 
 extension TrailingSlash on Uri {
   Uri stripTrailingSlash() => path.endsWith('/')
@@ -104,6 +127,9 @@ class Client extends MatrixApi {
   final bool enableLatexMarkdown;
 
   final Duration sendTimelineEventTimeout;
+
+  final bool autoRequestProfileForMissingUsers;
+  final bool getDisplayNameAndAvatarFromPrevContent;
 
   /// The timeout until a typing indicator gets removed automatically.
   final Duration typingIndicatorTimeout;
@@ -220,6 +246,15 @@ class Client extends MatrixApi {
     this.dehydratedDeviceDisplayName = 'Dehydrated Device',
     RoomSorter? customRoomSorter,
     this.contentScannerConfig,
+
+    /// Whether the app automatically requests the profile for users which have
+    /// no filled out member state in a room. This is e.g. the case for left
+    /// or banned users.
+    this.autoRequestProfileForMissingUsers = true,
+
+    /// Whether the app should get DisplayName and Avatar also from the
+    /// previous content of a member state event.
+    this.getDisplayNameAndAvatarFromPrevContent = true,
   }) : _database = database,
        syncFilter =
            syncFilter ??
@@ -324,17 +359,17 @@ class Client extends MatrixApi {
         ? null
         : DateTime.now().add(expiresIn);
     _accessTokenExpiresAt = tokenExpiresAt;
-    await database.updateClient(
-      homeserverUrl,
-      tokenResponse.accessToken,
-      tokenExpiresAt,
-      tokenResponse.refreshToken,
-      userId,
-      deviceId,
-      deviceName,
-      prevBatch,
-      encryption?.pickledOlmAccount,
-      oidcClientId,
+    await database.storeClient(
+      homeserverUrl: homeserverUrl,
+      token: tokenResponse.accessToken,
+      tokenExpiresAt: tokenExpiresAt,
+      refreshToken: tokenResponse.refreshToken,
+      userId: userId,
+      deviceId: deviceId,
+      deviceName: deviceName,
+      prevBatch: prevBatch,
+      olmAccount: encryption?.pickledOlmAccount,
+      oidcClientId: oidcClientId,
     );
   }
 
@@ -811,7 +846,7 @@ class Client extends MatrixApi {
       Logs().e('Logout failed', e, s);
       rethrow;
     } finally {
-      await clear();
+      await clear(reason: SessionClearReason.logout);
     }
   }
 
@@ -826,7 +861,7 @@ class Client extends MatrixApi {
 
     final futures = <Future>[];
     futures.add(super.logoutAll());
-    futures.add(clear());
+    futures.add(clear(reason: SessionClearReason.logout));
     await Future.wait(futures).catchError((e, s) {
       Logs().e('Logout all failed', e, s);
       throw e;
@@ -1661,7 +1696,7 @@ class Client extends MatrixApi {
 
     final export = await database.exportDump();
 
-    await clear();
+    await clear(reason: SessionClearReason.exportDump);
     return export;
   }
 
@@ -1790,6 +1825,11 @@ class Client extends MatrixApi {
 
   /// Called when the login state e.g. user gets logged out.
   final CachedStreamController<LoginState> onLoginStateChanged =
+      CachedStreamController();
+
+  /// Called just before [onLoginStateChanged] reports [LoginState.loggedOut]
+  /// because the local session was dropped, so listeners can tell why.
+  final CachedStreamController<SessionClearReason> onSessionCleared =
       CachedStreamController();
 
   /// Called when the local cache is reset
@@ -2206,17 +2246,17 @@ class Client extends MatrixApi {
       if (onLoginStateChanged.value == LoginState.softLoggedOut) {
         if (newRefreshToken != null && accessToken != null && userID != null) {
           // Store the new tokens:
-          await database.updateClient(
-            homeserver.toString(),
-            accessToken,
-            accessTokenExpiresAt,
-            newRefreshToken,
-            userID,
-            _deviceID,
-            _deviceName,
-            prevBatch,
-            encryption?.pickledOlmAccount,
-            newOidcClientId,
+          await database.storeClient(
+            homeserverUrl: homeserver.toString(),
+            token: accessToken,
+            tokenExpiresAt: accessTokenExpiresAt,
+            refreshToken: newRefreshToken,
+            userId: userID,
+            deviceId: _deviceID,
+            deviceName: _deviceName,
+            prevBatch: prevBatch,
+            olmAccount: encryption?.pickledOlmAccount,
+            oidcClientId: newOidcClientId,
           );
         }
         onInitStateChanged?.call(InitState.finished);
@@ -2264,34 +2304,19 @@ class Client extends MatrixApi {
       onInitStateChanged?.call(InitState.settingUpEncryption);
       await encryption?.init(olmAccount);
 
-      if (id != null) {
-        await database.updateClient(
-          homeserver.toString(),
-          accessToken,
-          accessTokenExpiresAt,
-          newRefreshToken,
-          userID,
-          _deviceID,
-          _deviceName,
-          prevBatch,
-          encryption?.pickledOlmAccount,
-          newOidcClientId,
-        );
-      } else {
-        _id = await database.insertClient(
-          clientName,
-          homeserver.toString(),
-          accessToken,
-          accessTokenExpiresAt,
-          newRefreshToken,
-          userID,
-          _deviceID,
-          _deviceName,
-          prevBatch,
-          encryption?.pickledOlmAccount,
-          newOidcClientId,
-        );
-      }
+      await database.storeClient(
+        homeserverUrl: homeserver.toString(),
+        token: accessToken,
+        tokenExpiresAt: accessTokenExpiresAt,
+        refreshToken: newRefreshToken,
+        userId: userID,
+        deviceId: _deviceID,
+        deviceName: _deviceName,
+        prevBatch: prevBatch,
+        olmAccount: encryption?.pickledOlmAccount,
+        oidcClientId: newOidcClientId,
+      );
+      _id ??= 0;
       userDeviceKeysLoading = database
           .getUserDeviceKeys(this)
           .then((keys) => _userDeviceKeys = keys);
@@ -2348,7 +2373,7 @@ class Client extends MatrixApi {
         deviceName: deviceName,
         olmAccount: olmAccount,
       );
-      await clear();
+      await clear(reason: SessionClearReason.initFailed);
       throw clientInitException;
     } finally {
       _initLock = false;
@@ -2361,7 +2386,10 @@ class Client extends MatrixApi {
   }
 
   /// Resets all settings and stops the synchronisation.
-  Future<void> clear() async {
+  Future<void> clear({
+    SessionClearReason reason = SessionClearReason.unspecified,
+  }) async {
+    Logs().i('Clearing the session because of $reason');
     Logs().outputEvents.clear();
     DatabaseApi? legacyDatabase;
     if (legacyDatabaseBuilder != null) {
@@ -2388,6 +2416,7 @@ class Client extends MatrixApi {
     _eventsPendingDecryption.clear();
     await encryption?.dispose();
     _encryption = null;
+    onSessionCleared.add(reason);
     onLoginStateChanged.add(LoginState.loggedOut);
   }
 
@@ -2458,7 +2487,16 @@ class Client extends MatrixApi {
           'Unable to refresh session after soft logout. Clearing session...',
           e,
         );
-        await clear();
+        await clear(reason: SessionClearReason.softLogoutRefreshFailed);
+        rethrow;
+      } on OidcException catch (e) {
+        if (e.error == 'invalid_grant') {
+          Logs().w(
+            'Unable to refresh session after soft logout. Clearing session...',
+            e,
+          );
+          await clear(reason: SessionClearReason.softLogoutRefreshFailed);
+        }
         rethrow;
       } catch (e, s) {
         Logs().e(
@@ -2599,8 +2637,12 @@ class Client extends MatrixApi {
           Logs().w('The user has been logged out! Try to refresh token...', e);
           await _handleSoftLogout();
         } else {
-          Logs().w('The user has been logged out!', e);
-          await clear();
+          Logs().w(
+            'The user has been logged out! No refresh token and the server did '
+            'not offer a soft logout, so the session cannot be recovered.',
+            e,
+          );
+          await clear(reason: SessionClearReason.unknownToken);
         }
       }
     } on SyncConnectionException catch (e, s) {
@@ -2702,7 +2744,7 @@ class Client extends MatrixApi {
         final userKeys = _userDeviceKeys[userId];
         if (userKeys != null) {
           userKeys.outdated = true;
-          await database.storeUserDeviceKeysInfo(userId, true);
+          await database.storeDeviceKeysList(userKeys);
         } else {
           // Per spec `changed` also includes users who *now* share an
           // encrypted room with us. We might not know about them yet, for
@@ -2811,6 +2853,10 @@ class Client extends MatrixApi {
       final id = entry.key;
       final syncRoomUpdate = entry.value;
 
+      // Must be sampled before _updateRoomsByRoomUpdate, which evicts left
+      // rooms from `rooms` and would make every leave look like an unknown room.
+      final wasKnownRoom = getRoomById(id) != null;
+
       final room = await _updateRoomsByRoomUpdate(id, syncRoomUpdate);
 
       // Is the timeline limited? Then all previous messages should be
@@ -2885,12 +2931,15 @@ class Client extends MatrixApi {
             room,
             timelineEvents,
             timelineUpdateType,
-            store: false,
+            store: syncFilter.room?.includeLeave == true,
           );
         }
         final accountData = syncRoomUpdate.accountData;
         if (accountData != null && accountData.isNotEmpty) {
           for (final event in accountData) {
+            if (syncFilter.room?.includeLeave == true) {
+              await database.storeRoomAccountData(room.id, event);
+            }
             room.roomAccountData[event.type] = event;
           }
         }
@@ -2900,7 +2949,7 @@ class Client extends MatrixApi {
             room,
             state,
             EventUpdateType.state,
-            store: false,
+            store: syncFilter.room?.includeLeave == true,
           );
         }
       }
@@ -2911,7 +2960,9 @@ class Client extends MatrixApi {
           await _handleRoomEvents(room, state, EventUpdateType.inviteState);
         }
       }
-      if (syncRoomUpdate is LeftRoomUpdate && getRoomById(id) == null) {
+      if (syncRoomUpdate is LeftRoomUpdate &&
+          !wasKnownRoom &&
+          getRoomById(id) == null) {
         Logs().d('Skip store LeftRoomUpdate for unknown room', id);
         continue;
       }
@@ -3136,7 +3187,14 @@ class Client extends MatrixApi {
                   summary: chatUpdate.summary,
                   client: this,
                 )
-              : Room(id: roomId, membership: membership, client: this));
+              : Room(
+                  id: roomId,
+                  membership: membership,
+                  prev_batch: chatUpdate is LeftRoomUpdate
+                      ? chatUpdate.timeline?.prevBatch
+                      : null,
+                  client: this,
+                ));
 
     // Does the chat already exist in the list rooms?
     if (!found && membership != Membership.leave) {
@@ -3147,14 +3205,19 @@ class Client extends MatrixApi {
       final position = membership == Membership.invite ? 0 : rooms.length;
       // Add the new chat to the list
       rooms.insert(position, room);
+    } else if (membership == .invite && found) {
+      rooms[roomIndex].membership = membership;
     }
     // If the membership is "leave" then remove the item and stop here
-    else if (found && membership == Membership.leave) {
-      rooms.removeAt(roomIndex);
-
-      // in order to keep the archive in sync, add left room to archive
-      if (chatUpdate is LeftRoomUpdate) {
-        await _storeArchivedRoom(room.id, chatUpdate, leftRoom: room);
+    else if (membership == Membership.leave) {
+      if (syncFilter.room?.includeLeave == true) {
+        if (!found) {
+          rooms.add(room);
+        } else {
+          rooms[roomIndex].membership = membership;
+        }
+      } else if (found) {
+        rooms.removeAt(roomIndex);
       }
     }
     // Update notification, highlight count and/or additional information
@@ -3227,7 +3290,12 @@ class Client extends MatrixApi {
         // Update the room state:
         final stateKey = event.stateKey;
         if (stateKey != null) {
-          if (!room.partial || importantStateEvents.contains(event.type)) {
+          final memberAlreadyInMemory =
+              event.type == EventTypes.RoomMember &&
+              room.getState(EventTypes.RoomMember, stateKey) != null;
+          if (!room.partial ||
+              importantStateEvents.contains(event.type) ||
+              memberAlreadyInMemory) {
             room.setState(event);
           }
 
@@ -3492,6 +3560,8 @@ class Client extends MatrixApi {
         final response = await queryKeys(outdatedLists, timeout: 10000);
         if (!isLogged()) return;
 
+        final usersToPersist = <String>{};
+
         final deviceKeys = response.deviceKeys;
         if (deviceKeys != null) {
           for (final rawDeviceKeyListEntry in deviceKeys.entries) {
@@ -3543,8 +3613,8 @@ class Client extends MatrixApi {
                       userId: userId,
                       deviceId: deviceId,
                       oldFingerprints: {
-                        if (priorCurve != null) 'curve25519': priorCurve,
-                        if (priorEd != null) 'ed25519': priorEd,
+                        'curve25519': ?priorCurve,
+                        'ed25519': ?priorEd,
                       },
                       newFingerprints: {
                         'curve25519': curve25519Key,
@@ -3580,8 +3650,8 @@ class Client extends MatrixApi {
                       deviceId: deviceId,
                       conflictingDeviceId: oldDeviceId,
                       oldFingerprints: {
-                        if (priorCurve != null) 'curve25519': priorCurve,
-                        if (priorEd != null) 'ed25519': priorEd,
+                        'curve25519': ?priorCurve,
+                        'ed25519': ?priorEd,
                       },
                       newFingerprints: {
                         'curve25519': curve25519Key,
@@ -3618,8 +3688,8 @@ class Client extends MatrixApi {
                       deviceId: deviceId,
                       conflictingDeviceId: oldDeviceId2,
                       oldFingerprints: {
-                        if (priorCurve != null) 'curve25519': priorCurve,
-                        if (priorEd != null) 'ed25519': priorEd,
+                        'curve25519': ?priorCurve,
+                        'ed25519': ?priorEd,
                       },
                       newFingerprints: {
                         'curve25519': curve25519Key,
@@ -3658,16 +3728,6 @@ class Client extends MatrixApi {
                     // Always trust the own device
                     entry.setDirectVerified(true);
                   }
-                  dbActions.add(
-                    () => database.storeUserDeviceKey(
-                      userId,
-                      deviceId,
-                      json.encode(entry.toJson()),
-                      entry.directVerified,
-                      entry.blocked,
-                      entry.lastActive.millisecondsSinceEpoch,
-                    ),
-                  );
                 } else if (oldKeys.containsKey(deviceId)) {
                   // Same deviceId, but its ed25519 and/or curve25519 public
                   // keys have changed since we last queried. This may be a
@@ -3690,8 +3750,8 @@ class Client extends MatrixApi {
                     userId: userId,
                     deviceId: deviceId,
                     oldFingerprints: {
-                      if (prevCurve != null) 'curve25519': prevCurve,
-                      if (prevEd != null) 'ed25519': prevEd,
+                      'curve25519': ?prevCurve,
+                      'ed25519': ?prevEd,
                     },
                     newFingerprints: {
                       'curve25519': curve25519Key,
@@ -3704,20 +3764,23 @@ class Client extends MatrixApi {
                 Logs().w('Invalid device ${entry.userId}:${entry.deviceId}');
               }
             }
+
             // delete old/unused entries
             for (final oldDeviceKeyEntry in oldKeys.entries) {
               final deviceId = oldDeviceKeyEntry.key;
               if (!userKeys.deviceKeys.containsKey(deviceId)) {
                 // we need to remove an old key
                 dbActions.add(
-                  () => database.removeUserDeviceKey(userId, deviceId),
+                  () => database.removeLastSentMessageUserDeviceKey(
+                    userId,
+                    deviceId,
+                  ),
                 );
               }
             }
+
             userKeys.outdated = false;
-            dbActions.add(
-              () => database.storeUserDeviceKeysInfo(userId, false),
-            );
+            usersToPersist.add(userId);
           }
         }
         // next we parse and persist the cross signing keys
@@ -3754,14 +3817,9 @@ class Client extends MatrixApi {
             for (final oldEntry in oldKeys.entries) {
               if (!oldEntry.value.usage.contains(keyType)) {
                 userKeys.crossSigningKeys[oldEntry.key] = oldEntry.value;
-              } else {
-                // There is a previous cross-signing key with  this usage, that we no
-                // longer need/use. Clear it from the database.
-                dbActions.add(
-                  () =>
-                      database.removeUserCrossSigningKey(userId, oldEntry.key),
-                );
               }
+              // Previous cross-signing keys with this usage are dropped by not
+              // adding them back; storeDeviceKeysList persists that.
             }
             final entry = CrossSigningKey.fromMatrixCrossSigningKey(
               crossSigningKeyListEntry.value,
@@ -3839,22 +3897,16 @@ class Client extends MatrixApi {
                   );
                 }
               }
-              dbActions.add(
-                () => database.storeUserCrossSigningKey(
-                  userId,
-                  publicKey,
-                  json.encode(entry.toJson()),
-                  entry.directVerified,
-                  entry.blocked,
-                  trustOnFirstUseSince: entry.trustOnFirstUseSince,
-                ),
-              );
             }
             _userDeviceKeys[userId]?.outdated = false;
-            dbActions.add(
-              () => database.storeUserDeviceKeysInfo(userId, false),
-            );
+            usersToPersist.add(userId);
           }
+        }
+
+        for (final userId in usersToPersist) {
+          final list = _userDeviceKeys[userId];
+          if (list == null) continue;
+          dbActions.add(() => database.storeDeviceKeysList(list));
         }
 
         // now process all the failures
@@ -3930,14 +3982,7 @@ class Client extends MatrixApi {
     final curve = pending.curve25519Key;
     final ed = pending.ed25519Key;
 
-    await database.storeUserDeviceKey(
-      userId,
-      deviceId,
-      jsonEncode(pending.toJson()),
-      pending.directVerified,
-      pending.blocked,
-      pending.lastActive.millisecondsSinceEpoch,
-    );
+    await database.storeDeviceKeysList(list);
     if (curve != null && ed != null) {
       await database.addSeenDeviceId(userId, deviceId, curve + ed);
       await database.addSeenPublicKey(ed, deviceId);
@@ -4079,13 +4124,28 @@ class Client extends MatrixApi {
     // Don't send this message to blocked devices, and if specified onlyVerified
     // then only send it to verified devices
     if (deviceKeys.isNotEmpty) {
+      final skipped = deviceKeys
+          .where(
+            (deviceKey) =>
+                deviceKey.blocked || (onlyVerified && !deviceKey.verified),
+          )
+          .map((deviceKey) => '${deviceKey.userId}:${deviceKey.deviceId}')
+          .toList();
+      if (skipped.isNotEmpty) {
+        Logs().w(
+          'Not sending $eventType to $skipped, they are blocked or unverified',
+        );
+      }
       deviceKeys.removeWhere(
         (DeviceKeys deviceKeys) =>
             deviceKeys.blocked ||
             (deviceKeys.userId == userID && deviceKeys.deviceId == deviceID) ||
             (onlyVerified && !deviceKeys.verified),
       );
-      if (deviceKeys.isEmpty) return;
+      if (deviceKeys.isEmpty) {
+        Logs().w('Not sending $eventType, no devices are left to send it to');
+        return;
+      }
     }
 
     // So that we can guarantee order of encrypted to_device messages to be preserved we
@@ -4417,20 +4477,18 @@ class Client extends MatrixApi {
     final tokenExpiresAtMs = int.tryParse(
       migrateClient.tryGet<String>('token_expires_at') ?? '',
     );
-    await database.insertClient(
-      clientName,
-      migrateClient['homeserver_url'],
-      migrateClient['token'],
-      tokenExpiresAtMs == null
+    await database.storeClient(
+      homeserverUrl: migrateClient['homeserver_url'],
+      token: migrateClient['token'],
+      tokenExpiresAt: tokenExpiresAtMs == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(tokenExpiresAtMs),
-      migrateClient['refresh_token'],
-      migrateClient['user_id'],
-      migrateClient['device_id'],
-      migrateClient['device_name'],
-      null,
-      migrateClient['olm_account'],
-      migrateClient['oidc_client_id'],
+      refreshToken: migrateClient['refresh_token'],
+      userId: migrateClient['user_id'],
+      deviceId: migrateClient['device_id'],
+      deviceName: migrateClient['device_name'],
+      olmAccount: migrateClient['olm_account'],
+      oidcClientId: migrateClient['oidc_client_id'],
     );
     Logs().d('Migrate SSSSCache...');
     for (final type in cacheTypes) {
@@ -4466,7 +4524,7 @@ class Client extends MatrixApi {
     Logs().d('Migrate Device Keys...');
     final userDeviceKeys = await legacyDatabase.getUserDeviceKeys(this);
     for (final userId in userDeviceKeys.keys) {
-      await database.storeDeviceKeysList(userId, userDeviceKeys[userId]!);
+      await database.storeDeviceKeysList(userDeviceKeys[userId]!);
     }
     Logs().d('Migrate inbound group sessions...');
     try {
@@ -4812,7 +4870,7 @@ class FileTooBigMatrixException extends MatrixException {
 
 class ArchivedRoom {
   final Room room;
-  final Timeline timeline;
+  final RoomTimeline timeline;
 
   ArchivedRoom({required this.room, required this.timeline});
 }

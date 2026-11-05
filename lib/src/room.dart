@@ -9,15 +9,14 @@ import 'dart:math';
 import 'package:async/async.dart';
 import 'package:collection/collection.dart';
 import 'package:html_unescape/html_unescape.dart';
-
-import 'package:matrix/matrix.dart';
-import 'package:matrix/src/models/timeline_chunk.dart';
-import 'package:matrix/src/utils/cached_stream_controller.dart';
-import 'package:matrix/src/utils/file_send_request_credentials.dart';
-import 'package:matrix/src/utils/markdown.dart';
-import 'package:matrix/src/utils/marked_unread.dart';
-import 'package:matrix/src/utils/space_child.dart';
 import 'package:mime/mime.dart';
+
+import '../matrix.dart';
+import 'utils/cached_stream_controller.dart';
+import 'utils/file_send_request_credentials.dart';
+import 'utils/markdown.dart';
+import 'utils/marked_unread.dart';
+import 'utils/space_child.dart';
 
 /// max PDU size for server to accept the event with some buffer incase the server adds unsigned data f.ex age
 /// https://spec.matrix.org/v1.9/client-server-api/#size-limits
@@ -129,8 +128,10 @@ class Room {
   Future<void> loadThreadsFromServer() async {
     try {
       if (loadedAllThreads) return;
-      final response =
-          await client.getThreadRoots(id, from: getThreadRootsBatch);
+      final response = await client.getThreadRoots(
+        id,
+        from: getThreadRootsBatch,
+      );
 
       for (final threadEvent in response.chunk) {
         final event = Event.fromMatrixEvent(threadEvent, this);
@@ -141,7 +142,8 @@ class Room {
           event,
           thread.lastEvent, // lastEvent
           thread.currentUserParticipated ?? false, // currentUserParticipated
-          0, 0,
+          0,
+          0,
           thread.count ?? 1, // count
           client,
         );
@@ -167,8 +169,11 @@ class Room {
     // Update thread metadata in database
     final root = await getEventById(event.relationshipEventId!);
     if (root == null) return;
-    final thread =
-        await client.database.getThread(id, event.relationshipEventId!, client);
+    final thread = await client.database.getThread(
+      id,
+      event.relationshipEventId!,
+      client,
+    );
     await client.database.storeThread(
       id,
       root,
@@ -177,11 +182,15 @@ class Room {
           (thread?.currentUserParticipated ?? false), // currentUserParticipated
       (thread?.count ?? 0) +
           1, // increment count - should be calculated properly
-      0, 0,
+      0,
+      0,
       client,
     );
-    threads[event.relationshipEventId!] = (await client.database
-        .getThread(id, event.relationshipEventId!, client))!;
+    threads[event.relationshipEventId!] = (await client.database.getThread(
+      id,
+      event.relationshipEventId!,
+      client,
+    ))!;
     //}
   }
 
@@ -819,26 +828,28 @@ class Room {
     };
 
     if (addMentions) {
-      var potentialMentions = message
-          .split('@')
-          .map(
-            (text) => '@${text.split(RegExp(r'\s+')).first}',
-          )
-          .toList()
-        ..removeAt(0);
+      var potentialMentions =
+          message
+              .split('@')
+              .map((text) => '@${text.split(RegExp(r'\s+')).first}')
+              .toList()
+            ..removeAt(0);
 
       final hasRoomMention = potentialMentions.remove('@room');
 
-      potentialMentions = potentialMentions
-          .where((mention) => mention.isValidMatrixId)
-          .map(
-            (mention) =>
-                mention.isValidMatrixIdStrict() ? mention : getMention(mention),
-          )
-          .nonNulls
-          .toSet() // Deduplicate
-          .toList()
-        ..remove(client.userID); // We should never mention ourself.
+      potentialMentions =
+          potentialMentions
+              .where((mention) => mention.isValidMatrixId)
+              .map(
+                (mention) =>
+                    mention.isValidMatrixIdStrict(strictDomainCheck: true)
+                    ? mention
+                    : getMention(mention),
+              )
+              .nonNulls
+              .toSet() // Deduplicate
+              .toList()
+            ..remove(client.userID); // We should never mention ourself.
 
       // https://spec.matrix.org/v1.7/client-server-api/#mentioning-the-replied-to-user
       if (inReplyTo != null && replyMention) {
@@ -868,6 +879,9 @@ class Room {
           event['body']) {
         event['format'] = 'org.matrix.custom.html';
         event['formatted_body'] = html;
+      } else {
+        event.remove('format');
+        event.remove('formatted_body');
       }
     }
     return sendEvent(
@@ -894,35 +908,31 @@ class Room {
     bool addMentions = true,
     bool replyMention = false,
   }) {
-    final event = <String, dynamic>{
-      'msgtype': msgtype,
-      'body': message,
-    };
+    final event = <String, dynamic>{'msgtype': msgtype, 'body': message};
 
     if (addMentions) {
-      var potentialMentions = message
-          .split('@')
-          .map(
-            (text) => '@${text.split(RegExp(r'\s+')).first}',
-          )
-          .toList()
-        ..removeAt(0);
+      var potentialMentions =
+          message
+              .split('@')
+              .map((text) => '@${text.split(RegExp(r'\s+')).first}')
+              .toList()
+            ..removeAt(0);
 
       final hasRoomMention = potentialMentions.remove('@room');
 
-      potentialMentions = potentialMentions
-          .where((mention) => mention.isValidMatrixId)
-          .map(
-            (mention) => mention,
-          )
-          .nonNulls
-          .toSet() // Deduplicate
-          .toList()
-        ..remove(client.userID); // We should never mention ourself.
+      potentialMentions =
+          potentialMentions
+              .where((mention) => mention.isValidMatrixId)
+              .map((mention) => mention)
+              .nonNulls
+              .toSet() // Deduplicate
+              .toList()
+            ..remove(client.userID); // We should never mention ourself.
 
       // https://spec.matrix.org/v1.7/client-server-api/#mentioning-the-replied-to-user
-      if (inReplyTo != null && replyMention)
+      if (inReplyTo != null && replyMention) {
         potentialMentions.add(inReplyTo.senderId);
+      }
 
       if (hasRoomMention || potentialMentions.isNotEmpty) {
         event['m.mentions'] = {
@@ -969,11 +979,20 @@ class Room {
 
   /// Sends the location with description [body] and geo URI [geoUri] into a room.
   /// Returns the event ID generated by the server for this message.
-  Future<String?> sendLocation(String body, String geoUri, {String? txid}) {
+  Future<String?> sendLocation(
+    String body,
+    String geoUri, {
+    String? txid,
+    DateTime? ts,
+    String assetType = 'm.self',
+  }) {
     final event = <String, dynamic>{
       'msgtype': 'm.location',
       'body': body,
-      'geo_uri': geoUri,
+      'geo_uri': geoUri, // Send for backwards compatibility
+      'org.matrix.msc3488.ts': ?ts?.millisecondsSinceEpoch,
+      'org.matrix.msc3488.location': {'uri': geoUri},
+      'org.matrix.msc3488.asset': {'type': assetType},
     };
     return sendEvent(event, txid: txid);
   }
@@ -1121,10 +1140,15 @@ class Room {
         );
         if (videoThumbnail != null) {
           final thumbnailMimeType = videoThumbnail.mimeType;
+          // Only append a file extension if the mimetype is actually known,
+          // instead of guessing one:
+          final thumbnailExtension = thumbnailMimeType == null
+              ? null
+              : extensionFromMime(thumbnailMimeType);
           thumbnail = MatrixImageFile(
             bytes: videoThumbnail.bytes,
             name:
-                '${file.name}.thumbnail.${extensionFromMime(thumbnailMimeType ?? '') ?? 'jpg'}',
+                '${file.name}.thumbnail${thumbnailExtension == null ? '' : '.$thumbnailExtension'}',
             mimeType: thumbnailMimeType,
             width: videoThumbnail.width,
             height: videoThumbnail.height,
@@ -1558,6 +1582,10 @@ class Room {
     /// In case of the room is not found on the server, the client leaves the
     /// room and rethrows the exception.
     bool leaveIfNotFound = true,
+
+    /// Set to true to wait for the join to appear in sync, so that the room
+    /// is joined locally when this returns.
+    bool waitForSync = false,
   }) async {
     final dmId = directChatMatrixID;
     try {
@@ -1565,8 +1593,15 @@ class Room {
       // event might be the join event already and there is also a race condition there for SDK users.
       if (dmId != null) await addToDirectChat(dmId);
 
+      // Listen before the request, the sync can be faster. Joining again
+      // creates no new event, so there is nothing to wait for.
+      final joinedInSync =
+          waitForSync && client.getRoomById(id)?.membership != Membership.join
+          ? client.waitForRoomInSync(id, join: true)
+          : null;
       // now join
       await client.joinRoomById(id);
+      await joinedInSync;
     } on MatrixException catch (exception) {
       if (dmId != null) await removeFromDirectChat();
       if (leaveIfNotFound &&
@@ -1586,9 +1621,18 @@ class Room {
 
   /// Call the Matrix API to leave this room. If this room is set as a direct
   /// chat, this will be removed too.
-  Future<void> leave() async {
+  Future<void> leave({
+    /// Set to true to wait for the leave to appear in sync, so that the room
+    /// is left locally when this returns.
+    bool waitForSync = false,
+  }) async {
     try {
+      // Listen before the request, the sync can be faster.
+      final leftInSync = waitForSync
+          ? client.waitForRoomInSync(id, leave: true)
+          : null;
       await client.leaveRoom(id);
+      await leftInSync;
     } on MatrixException catch (e, s) {
       if ([MatrixError.M_NOT_FOUND, MatrixError.M_UNKNOWN].contains(e.error)) {
         Logs().w(
@@ -1612,12 +1656,7 @@ class Room {
   Future<void> forget() async {
     await client.database.forgetRoom(id);
     await client.forgetRoom(id);
-    // Update archived rooms, otherwise an archived room may still be in the
-    // list after a forget room call
-    final roomIndex = client.archivedRooms.indexWhere((r) => r.room.id == id);
-    if (roomIndex != -1) {
-      client.archivedRooms.removeAt(roomIndex);
-    }
+    client.rooms.remove(this);
     return;
   }
 
@@ -1663,8 +1702,35 @@ class Room {
   }
 
   /// Call the Matrix API to invite a user to this room.
-  Future<void> invite(String userID, {String? reason}) =>
-      client.inviteUser(id, userID, reason: reason);
+  Future<void> invite(
+    String userID, {
+    String? reason,
+
+    /// Set to true to wait for the invite to appear in sync. Useful to be
+    /// sure that device keys are updated when sending a message right after.
+    /// Defaults to true if the room is encrypted.
+    bool? waitForSync,
+  }) async {
+    final existingUser = await requestUser(userID, requestProfile: false);
+    if (existingUser?.membership case Membership.join || Membership.invite) {
+      Logs().d('Skip invite a user who is already participating.');
+      return;
+    }
+    waitForSync ??= encrypted;
+    final roomStateUpdateFuture = !waitForSync
+        ? null
+        : client.onSync.stream.firstWhere((syncUpdate) {
+            final joinedRoom = syncUpdate.rooms?.join?[id];
+            if (joinedRoom == null) return false;
+            return [...?joinedRoom.timeline?.events, ...?joinedRoom.state].any(
+              (event) =>
+                  event.type == EventTypes.RoomMember &&
+                  event.stateKey == userID,
+            );
+          });
+    await client.inviteUser(id, userID, reason: reason);
+    await roomStateUpdateFuture;
+  }
 
   /// Request more previous events from the server. [historyCount] defines how many events should
   /// be received maximum. When the request is answered, [onHistoryReceived] will be triggered **before**
@@ -1892,23 +1958,14 @@ class Room {
     var events = <Event>[];
 
     if (!isArchived) {
-      await client.database.transaction(() async {
-        events = await client.database.getEventList(this, limit: limit);
-      });
-    } else {
-      final archive = client.getArchiveRoomFromCache(id);
-      events = archive?.timeline.events.toList() ?? [];
-      for (var i = 0; i < events.length; i++) {
-        // Try to decrypt encrypted events but don't update the database.
-        if (encrypted && client.encryptionEnabled) {
-          if (events[i].type == EventTypes.Encrypted) {
-            events[i] = await client.encryption!.decryptRoomEvent(events[i]);
-          }
-        }
-      }
+      events = await client.database.getEventList(this, limit: limit);
     }
 
-    var chunk = TimelineChunk(events: events);
+    var chunk = TimelineChunk(
+      events: events,
+      // Leave rooms paginate via getRoomEvents which uses chunk.prevBatch.
+      prevBatch: isArchived ? (prev_batch ?? '') : '',
+    );
     // Load the timeline arround eventContextId if set
     if (eventContextId != null) {
       if (!events.any((Event event) => event.eventId == eventContextId)) {
@@ -2177,13 +2234,10 @@ class Room {
     required bool requestProfile,
   }) async {
     // Is user already in cache?
-
-    // If not in cache, try the database
     var foundUser = getState(EventTypes.RoomMember, mxID)?.asUser(this);
 
-    // If the room is not postloaded, check the database
-    if (partial && foundUser == null) {
-      foundUser = await client.database.getUser(mxID, this);
+    if (partial) {
+      foundUser = await client.database.getUser(mxID, this) ?? foundUser;
     }
 
     // If not in the database, try fetching the member from the server
@@ -2242,7 +2296,8 @@ class Room {
     // Set user in the local state if the state changed.
     // If we set the state unconditionally, we might end up with a client calling this over and over thinking the user changed.
     if (userFromCurrentState == null ||
-        userFromCurrentState.displayName != foundUser.displayName) {
+        userFromCurrentState.displayName != foundUser.displayName ||
+        userFromCurrentState.avatarUrl != foundUser.avatarUrl) {
       setState(foundUser);
       // ignore: deprecated_member_use_from_same_package
       onUpdate.add(id);
@@ -2266,7 +2321,7 @@ class Room {
     String mxID, {
     bool ignoreErrors = false,
     bool requestState = true,
-    bool requestProfile = true,
+    bool? requestProfile,
   }) async {
     assert(mxID.isValidMatrixIdStrict());
 
@@ -2274,7 +2329,8 @@ class Room {
       mxID: mxID,
       ignoreErrors: ignoreErrors,
       requestState: requestState,
-      requestProfile: requestProfile,
+      requestProfile:
+          requestProfile ?? client.autoRequestProfileForMissingUsers,
     );
 
     final cache = _inflightUserRequests[parameters] ??= AsyncCache.ephemeral();
@@ -2285,7 +2341,8 @@ class Room {
           mxID,
           ignoreErrors: ignoreErrors,
           requestState: requestState,
-          requestProfile: requestProfile,
+          requestProfile:
+              requestProfile ?? client.autoRequestProfileForMissingUsers,
         ),
       );
       _inflightUserRequests.remove(parameters);
@@ -2301,7 +2358,13 @@ class Room {
   Future<Event?> getEventById(String eventID) async {
     try {
       final dbEvent = await client.database.getEventById(eventID, this);
-      if (dbEvent != null) return dbEvent;
+      if (dbEvent != null) {
+        // The keys may have arrived after the event was stored.
+        if (dbEvent.type == EventTypes.Encrypted && client.encryptionEnabled) {
+          return await client.encryption?.decryptRoomEvent(dbEvent) ?? dbEvent;
+        }
+        return dbEvent;
+      }
       final matrixEvent = await client.getOneRoomEvent(id, eventID);
       final event = Event.fromMatrixEvent(matrixEvent, this);
       if (event.type == EventTypes.Encrypted && client.encryptionEnabled) {
@@ -2940,9 +3003,7 @@ class Room {
   /// Generates a matrix: URI with appropriate routing info to share the room
   Future<Uri> matrixToInviteLink() async {
     if (canonicalAlias.isNotEmpty) {
-      return Uri.parse(
-        matrixUri(canonicalAlias),
-      );
+      return Uri.parse(matrixUri(canonicalAlias));
     }
     final queryParameters = [];
     final users = await requestParticipants([Membership.join]);
@@ -2990,9 +3051,7 @@ class Room {
       }
       queryString += 'via=${queryParameters[i]}';
     }
-    return Uri.parse(
-      '${matrixUri(id)}$queryString',
-    );
+    return Uri.parse('${matrixUri(id)}$queryString');
   }
 
   /// Remove a child from this space by removing the space child and optionally

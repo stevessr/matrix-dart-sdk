@@ -20,8 +20,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
-import 'package:matrix/matrix.dart';
-import 'package:matrix/src/models/timeline_chunk.dart';
+import '../matrix.dart';
 
 /// Represents the main timeline of a room.
 class RoomTimeline extends Timeline {
@@ -142,6 +141,9 @@ class RoomTimeline extends Timeline {
       direction: Direction.b,
       historyCount: historyCount,
       filter: filter,
+      inMemoryOnly:
+          room.membership == Membership.leave &&
+          room.client.syncFilter.room?.includeLeave != true,
     );
     isRequestingHistory = false;
   }
@@ -262,6 +264,7 @@ class RoomTimeline extends Timeline {
     int historyCount = Room.defaultHistoryCount,
     required Direction direction,
     StateFilter? filter,
+    bool inMemoryOnly = false,
   }) async {
     onUpdate?.call();
 
@@ -310,7 +313,7 @@ class RoomTimeline extends Timeline {
         _fetchedAllDatabaseEvents = true;
         Logs().i('No more events found in the store. Request from server...');
 
-        if (isFragmentedTimeline) {
+        if (isFragmentedTimeline || inMemoryOnly) {
           await getRoomEvents(
             historyCount: historyCount,
             direction: direction,
@@ -411,6 +414,12 @@ class RoomTimeline extends Timeline {
       }
     }
 
+    // Ingest server-side bundled relations; this path bypasses
+    // addAggregatedEvent, so they would otherwise be missed.
+    for (final e in newEvents) {
+      addBundledRelations(e);
+    }
+
     // update chunk anchors
     if (type == EventUpdateType.history) {
       chunk.prevBatch = newPrevBatch ?? '';
@@ -430,6 +439,17 @@ class RoomTimeline extends Timeline {
         onInsert?.call(i);
       }
     }
+
+    await Future.wait(
+      newEvents
+          .where((event) => event.type == PollEventContent.startType)
+          .map(
+            (event) => fetchAggregatedEvents(
+              event.eventId,
+              RelationshipTypes.reference,
+            ),
+          ),
+    );
 
     if (onUpdate != null) {
       onUpdate!();
@@ -761,7 +781,9 @@ class RoomTimeline extends Timeline {
   }
 
   /// Add an event to the aggregation tree
+  @override
   void addAggregatedEvent(Event event) {
+    addBundledRelations(event);
     final relationshipType = event.relationshipType;
     final relationshipEventId = event.relationshipEventId;
     if (relationshipType == null || relationshipEventId == null) {
@@ -780,6 +802,7 @@ class RoomTimeline extends Timeline {
   }
 
   /// Remove an event from aggregation
+  @override
   void removeAggregatedEvent(Event event) {
     aggregatedEvents.remove(event.eventId);
     if (event.transactionId != null) {

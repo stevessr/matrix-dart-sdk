@@ -4,6 +4,104 @@ SPDX-FileCopyrightText: 2019-Present Famedly GmbH
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+## [14.2.0] 20th Oct 2026
+- chore: update vodozemac to 0.9.0 (yurtemre7)
+
+## [14.1.0] 16th Oct 2026
+- feat: add secure storage interface to database (Christian Kußowski)
+- fix: await sync after invite() in encrypted rooms (Christian Kußowski)
+- fix: compare new inbound sessions with the stored one, not only the cached one (Niklas Zender)
+- fix: do not add invalid matrix IDs to m.mention (Christian Kußowski)
+- fix: persist the timeline order when a sent event comes down the sync (Niklas Zender)
+- perf: only look up new devices of a user if there are any (Niklas Zender)
+- refactor: add additionalProperties to Pushnotification (Christian Kußowski)
+- refactor: insertClient and updateClient to storeClient() (Christian Kußowski)
+- refactor: remove useless readOnly parameter (Christian Kußowski)
+- refactor: remove useless transaction around db read (Christian Kußowski)
+- test: make the EventTooLarge test deterministic (Niklas Zender)
+
+## [14.0.0] 8th Oct 2026
+- build: set flutter version for analyze in ci (Christian Kußowski)
+- chore: make DeviceKeysList serializable (Christian Kußowski)
+- chore: remove pantalaimon reference (Christian Kußowski)
+- feat: allow set timestamp, asset type and location from MSC3488 to Room.sendLocation() (Christian Kußowski)
+- fix: add missing skip signature check when vodozemac is not enabled (Christian Kußowski)
+- fix: correctly handle oidc errors (Christian Kußowski)
+- fix: correctly self sign (Christian Kußowski)
+- fix: decrypt stored events in getEventById when the keys arrived later (Niklas Zender)
+- fix: do not overwrite queued to-device events of the same millisecond (Christian Kußowski)
+- fix: optionally await sync after join() and leave() (Niklas Zender)
+- fix: send the join key to the participants who just joined (td)
+- refactor: (BREAKING) replace three boxes with a single deviceKeysLists box in database (Christian Kußowski)
+- refactor: add dedicated box for last sent olm message (Christian Kußowski)
+
+## [13.0.0] 22nd September 2026
+- feat: add method to clear free database pages (Christian Kußowski)
+- fix: dart code linter (td)
+- fix: persist leave rooms in db corerctly (td)
+- fix: (BREAKING CHANGE) prev_content handling (Christian Kußowski)
+- refactor: drop redundant database index (Christian Kußowski)
+
+## [12.0.1] 2nd September 2026
+- fix: wrong if condition where rooms get removed from list even when includeLeave == true (Christian Kußowski)
+
+## [12.0.0] 2nd September 2026
+This version changes how left rooms are stored in the client and the archive is loaded.
+When calling `loadArchive()` it no longer caches the archived rooms internally and
+`client.getRoomById()` would no longer return such a cached room. It is up to the
+app consumer to cache them if needed at all. On the other hand the sdk now allows
+to always sync and store left rooms by default easily by just adding them in the
+sync filter to the constructor:
+
+```dart
+Client(
+  'Client Name',
+  syncFilter: Filter(room: RoomFilter(includeLeave: true)),
+  // ...
+);
+```
+
+- chore: make autoRequestProfileForMissingUsers and getDisplayNameAndAvatarFromPrevContent configurable (Christian Kußowski)
+- feat: (BREAKING) Store left rooms if syncfilter includes leave (Christian Kußowski)
+- refactor: Remove archive cache from Client (Christian Kußowski)
+
+## [11.0.0] 31st August 2026
+- build: update to vodozemac 0.8.0 (Christian Kußowski)
+- chore: add localization for incoming call (Christian Kußowski)
+
+## [10.2.2] 24th Auguest 2026
+- chore: log to-device recipients that get silently skipped (td)
+- fix: add reason why db was cleared (td)
+
+## [10.2.1] 18th August 2026
+
+- fix: ignore missing files during local file cache cleanup (Karthikeyan S)
+
+## [10.2.0] 17th August 2026
+
+- feat: add clearCryptoIdentity to CryptoSetupExtension (Karthikeyan S)
+
+## [10.1.0] 14th August 2026
+
+- build: fix workflow flutter version (Christian Kußowski)
+- fix: read fresh keys in IndexedDB Box.getAllValues (td)
+- fix: Remove port from registration redirect if its a loopback (N00byKing)
+
+## [10.0.1] 11th August 2026
+- fix: do not guess a file extension for video thumbnails with unknown mimetype (Cursor Agent)
+- fix: refresh DM hero avatars in partial rooms (Qays Dwekat)
+
+## [10.0.0] 7th August 2026
+- build: update dart vodozemac to 0.7.0 and vodozemac rust to 0.10.0 with it (Christian Kußowski)
+- chore: (BREAKING CHANGE) use dart 3.12 (td)
+- chore: export run benchmarked (Christian Kußowski)
+- chore: simplify database.getClient() (Christian Kußowski)
+- feat: (BREAKING) add ability to finish partial crypto identity initialization to initCryptoIdentity (Karthikeyan S)
+- fix: defer SSSS default key change until after UIA (Karthikeyan S)
+- fix: reactions for 1:1 livekit based calls (td)
+- fix: when parsing a 'react' command, try to convert custom emote name to MXC URL so the URL is saved as the key for the reaction event (ggurdin)
+- fix: workaround that [JSAny.dartify] on wasm could turn an int into double (Christian Kußowski)
+
 ## [9.0.0] 27th July 2026
 - build: (BREAKING) update to matrix spec 1-19 (Christian Kußowski)
 - build: (BREAKING) update to sqlite3 (Christian Kußowski)
