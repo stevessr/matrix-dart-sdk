@@ -198,8 +198,7 @@ extension CommandsClientExtension on Client {
       if (room == null) {
         throw RoomCommandException();
       }
-      final parts = args.msg.split(' ');
-      String? reaction = parts.first.trim();
+      String? reaction = args.msg.trim();
       if (reaction.isEmpty) {
         throw CommandException('You must provide a reaction when using /react');
       }
