@@ -2235,10 +2235,7 @@ void main() {
       room.summary.mJoinedMemberCount = 3;
 
       var matrixToLink = await room.matrixToInviteLink();
-      expect(
-        matrixToLink.toString(),
-        'matrix:r/testalias:example.com',
-      );
+      expect(matrixToLink.toString(), 'matrix:r/testalias:example.com');
 
       room.setState(
         Event(

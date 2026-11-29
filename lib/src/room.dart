@@ -13,7 +13,6 @@ import 'package:meta/meta.dart';
 import 'package:mime/mime.dart';
 
 import '../matrix.dart';
-import 'models/timeline_chunk.dart';
 import 'utils/cached_stream_controller.dart';
 import 'utils/file_send_request_credentials.dart';
 import 'utils/markdown.dart';
@@ -888,6 +887,9 @@ class Room {
           event['body']) {
         event['format'] = 'org.matrix.custom.html';
         event['formatted_body'] = html;
+      } else {
+        event.remove('format');
+        event.remove('formatted_body');
       }
     }
     return sendEvent(

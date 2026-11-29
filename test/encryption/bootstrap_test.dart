@@ -190,7 +190,7 @@ void main() {
       bootstrap = client.encryption!.bootstrap(
         onUpdate: (bootstrap) async {
           if (bootstrap.state == BootstrapState.askWipeSsss) {
-            bootstrap.wipeSsss(false);
+            await bootstrap.wipeSsss(false);
           } else if (bootstrap.state == BootstrapState.askUseExistingSsss) {
             bootstrap.useExistingSsss(false);
           } else if (bootstrap.state == BootstrapState.askUnlockSsss) {

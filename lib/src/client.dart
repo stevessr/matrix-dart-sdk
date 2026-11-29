@@ -20,7 +20,6 @@ import '../encryption.dart';
 import '../matrix.dart' hide Result;
 import '../matrix_api_lite/generated/fixed_model.dart';
 import '../msc_extensions/msc_unpublished_custom_refresh_token_lifetime/msc_unpublished_custom_refresh_token_lifetime.dart';
-import 'models/timeline_chunk.dart';
 import 'utils/cached_stream_controller.dart';
 import 'utils/client_init_exception.dart';
 import 'utils/multilock.dart';
@@ -430,7 +429,10 @@ class Client extends MatrixApi {
   List<Room> get rooms => _rooms;
   List<Room> _rooms = [];
 
-  /// Get a list of the archived rooms loaded by [loadArchive].
+  /// Get a list of the archived rooms
+  ///
+  /// Attention! Archived rooms are only returned if [loadArchive()] was called
+  /// beforehand! The state refers to the last retrieval via [loadArchive()]!
   List<ArchivedRoom> get archivedRooms => _archivedRooms;
 
   bool enableDehydratedDevices = false;
@@ -500,7 +502,8 @@ class Client extends MatrixApi {
   }
 
   /// Searches in the local cache for the given room and returns null if not
-  /// found. If [loadArchive] was called, archived rooms are included too.
+  /// found. If you have loaded the [loadArchive()] before, it can also return
+  /// archived rooms.
   Room? getRoomById(String id) {
     for (final room in <Room>[...rooms, ..._archivedRooms.map((e) => e.room)]) {
       if (room.id == id) return room;
@@ -4990,7 +4993,7 @@ class FileTooBigMatrixException extends MatrixException {
 
 class ArchivedRoom {
   final Room room;
-  final Timeline timeline;
+  final RoomTimeline timeline;
 
   ArchivedRoom({required this.room, required this.timeline});
 }

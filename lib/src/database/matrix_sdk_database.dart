@@ -158,6 +158,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
 
   static const String _lastSentOlmMessagesBoxName =
       'box_last_sent_olm_messages';
+
   Database? database;
 
   /// Custom [IDBFactory] used to create the indexedDB. On IO platforms it would
@@ -1134,7 +1135,6 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     return;
   }
 
-  @override
   @override
   Future<void> setThreadPrevBatch(
     String? prevBatch,

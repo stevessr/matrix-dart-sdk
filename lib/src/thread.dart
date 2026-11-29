@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../matrix.dart';
-import 'models/timeline_chunk.dart';
 
 class Thread {
   final Room room;

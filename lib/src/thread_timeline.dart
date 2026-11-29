@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../matrix.dart';
-import 'models/timeline_chunk.dart';
 
 class ThreadTimeline extends Timeline {
   final Thread thread;
@@ -447,7 +446,9 @@ class ThreadTimeline extends Timeline {
   }
 
   /// Add an event to the aggregation tree
+  @override
   void addAggregatedEvent(Event event) {
+    addBundledRelations(event);
     final relationshipType = event.relationshipType;
     final relationshipEventId = event.relationshipEventId;
     if (relationshipType == null ||
@@ -470,6 +471,7 @@ class ThreadTimeline extends Timeline {
   }
 
   /// Remove an event from aggregation
+  @override
   void removeAggregatedEvent(Event event) {
     aggregatedEvents.remove(event.eventId);
     if (event.transactionId != null) {
