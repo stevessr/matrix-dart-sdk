@@ -89,7 +89,7 @@ class LiveKitBackend extends CallBackend {
 
     final key = secureRandomBytes(32);
     final keyIndex = _getNewEncryptionKeyIndex(groupCall.voip.keyRingSize);
-    Logs().i('[VOIP E2EE] Generated new key $key at index $keyIndex');
+    Logs().i('[VOIP E2EE] Generated new key at index $keyIndex');
 
     await _setEncryptionKey(
       groupCall,
@@ -212,14 +212,14 @@ class LiveKitBackend extends CallBackend {
 
     if (!setKey) {
       Logs().i(
-        '[VOIP E2EE] sent ratchetd key $encryptionKeyBin but not setting',
+        '[VOIP E2EE] sent ratcheted key for ${participant.id} idx $encryptionKeyIndex but not setting',
       );
       return;
     }
 
     if (delayBeforeUsingKeyOurself) {
       Logs().d(
-        '[VOIP E2EE] starting delayed set for ${participant.id} idx $encryptionKeyIndex key $encryptionKeyBin, current idx $currentLocalKeyIndex key ${encryptionKeys[currentLocalKeyIndex]}',
+        '[VOIP E2EE] starting delayed set for ${participant.id} idx $encryptionKeyIndex, current idx $currentLocalKeyIndex',
       );
       // now wait for the key to propogate and then set it, hopefully users can
       // stil decrypt everything
@@ -227,7 +227,7 @@ class LiveKitBackend extends CallBackend {
         groupCall.voip.timeouts!.useKeyDelay,
         () async {
           Logs().i(
-            '[VOIP E2EE] delayed setting key changed event for ${participant.id} idx $encryptionKeyIndex key $encryptionKeyBin',
+            '[VOIP E2EE] delayed setting key changed event for ${participant.id} idx $encryptionKeyIndex',
           );
           await groupCall.voip.delegate.keyProvider?.onSetEncryptionKey(
             participant,
@@ -242,7 +242,7 @@ class LiveKitBackend extends CallBackend {
       _setNewKeyTimeouts.add(useKeyTimeout);
     } else {
       Logs().i(
-        '[VOIP E2EE] setting key changed event for ${participant.id} idx $encryptionKeyIndex key $encryptionKeyBin',
+        '[VOIP E2EE] setting key changed event for ${participant.id} idx $encryptionKeyIndex',
       );
       await groupCall.voip.delegate.keyProvider?.onSetEncryptionKey(
         participant,
@@ -255,6 +255,10 @@ class LiveKitBackend extends CallBackend {
     }
   }
 
+  /// Bounded so a failing send can't stall its caller; a receiver that still
+  /// lacks the key asks for it.
+  static const _encryptionKeySendRetries = 3;
+
   /// sends the enc key to the devices using todevice, passing a list of
   /// sendTo only sends events to them
   /// setting keyIndex to null will send the latestKey
@@ -262,6 +266,7 @@ class LiveKitBackend extends CallBackend {
     GroupCallSession groupCall,
     int keyIndex, {
     List<CallParticipant>? sendTo,
+    int retry = 0,
   }) async {
     final myKeys = _getKeysForParticipant(groupCall.localParticipant!);
     final myLatestKey = myKeys?[keyIndex];
@@ -297,8 +302,28 @@ class LiveKitBackend extends CallBackend {
         EventTypes.GroupCallMemberEncryptionKeys,
       );
     } catch (e, s) {
-      Logs().e('[VOIP E2EE] Failed to send e2ee keys, retrying', e, s);
-      await _sendEncryptionKeysEvent(groupCall, keyIndex, sendTo: sendTo);
+      if (retry >= _encryptionKeySendRetries) {
+        Logs().e(
+          '[VOIP E2EE] Failed to send e2ee keys, giving up after $retry retries',
+          e,
+          s,
+        );
+        return;
+      }
+      final delay =
+          groupCall.voip.timeouts!.encryptionKeySendRetryDelay * (1 << retry);
+      Logs().w(
+        '[VOIP E2EE] Failed to send e2ee keys, retrying in $delay',
+        e,
+        s,
+      );
+      await Future.delayed(delay);
+      await _sendEncryptionKeysEvent(
+        groupCall,
+        keyIndex,
+        sendTo: sendTo,
+        retry: retry + 1,
+      );
     }
   }
 
@@ -514,6 +539,21 @@ class LiveKitBackend extends CallBackend {
     GroupCallSession groupCall,
     List<CallParticipant> anyJoined,
   ) => _changeEncryptionKey(groupCall, anyJoined, true);
+
+  /// The same device already had our key before it reloaded, so it gets the
+  /// current one again instead of everyone rotating.
+  @override
+  Future<void> onRejoinedParticipant(
+    GroupCallSession groupCall,
+    List<CallParticipant> rejoined,
+  ) async {
+    if (!e2eeEnabled) return;
+    await _sendEncryptionKeysEvent(
+      groupCall,
+      _latestLocalKeyIndex,
+      sendTo: rejoined,
+    );
+  }
 
   @override
   Future<void> onLeftParticipant(

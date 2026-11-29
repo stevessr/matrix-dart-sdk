@@ -21,7 +21,7 @@ jobs:
   dart:
     permissions:
       contents: read
-    uses: famedly/frontend-ci-templates/.github/workflows/dart.yml@v1.1.0
+    uses: famedly/frontend-ci-templates/.github/workflows/dart.yml@v1.3.1
     with:
       env_file: ".github/workflows/versions.env"
 
@@ -52,7 +52,6 @@ jobs:
       - uses: dart-lang/setup-dart@a57a6c04cf7d4840e88432aad6281d1e125f0d46
         with:
           sdk: ${{ env.dart_version }}
-      - uses: famedly/backend-build-workflows/.github/actions/rust-prepare@v5
       - name: Run tests
         run: |
           export HOMESERVER_IMPLEMENTATION=${{matrix.homeserver}}
@@ -97,7 +96,6 @@ jobs:
         with:
           sdk: ${{ env.dart_version }}
           #architecture: "arm64"
-      - uses: famedly/backend-build-workflows/.github/actions/rust-prepare@v5
       - name: Run tests
         run: |
           sudo apt-get update && sudo apt-get install --no-install-recommends --no-install-suggests -y lcov libsqlite3-0 libsqlite3-dev libssl3
@@ -205,9 +203,11 @@ jobs:
         working-directory: example
     steps:
       - uses: actions/checkout@v7
+      - run: cat .github/workflows/versions.env >> $GITHUB_ENV
+        working-directory: .
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: ${{ env.flutter_version }}
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
@@ -221,9 +221,11 @@ jobs:
         working-directory: example
     steps:
       - uses: actions/checkout@v7
+      - run: cat .github/workflows/versions.env >> $GITHUB_ENV
+        working-directory: .
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: ${{ env.flutter_version }}
       - run: flutter pub get
       - run: flutter build web --base-href "/matrix-example-chat/"
       - uses: actions/upload-artifact@v7

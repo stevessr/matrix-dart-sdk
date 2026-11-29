@@ -18,6 +18,20 @@ abstract class DatabaseApi {
 
   Future<Map<String, dynamic>?> getClient(String name);
 
+  Future<void> storeClient({
+    required String homeserverUrl,
+    required String token,
+    DateTime? tokenExpiresAt,
+    String? refreshToken,
+    required String userId,
+    String? deviceId,
+    String? deviceName,
+    String? prevBatch,
+    String? olmAccount,
+    String? oidcClientId,
+  });
+
+  @Deprecated('Use storeClient() instead.')
   Future updateClient(
     String homeserverUrl,
     String token,
@@ -29,8 +43,20 @@ abstract class DatabaseApi {
     String? prevBatch,
     String? olmAccount,
     String? oidcClientId,
+  ) => storeClient(
+    homeserverUrl: homeserverUrl,
+    token: token,
+    tokenExpiresAt: tokenExpiresAt,
+    refreshToken: refreshToken,
+    userId: userId,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    prevBatch: prevBatch,
+    olmAccount: olmAccount,
+    oidcClientId: oidcClientId,
   );
 
+  @Deprecated('Use storeClient() instead.')
   Future insertClient(
     String name,
     String homeserverUrl,
@@ -43,6 +69,17 @@ abstract class DatabaseApi {
     String? prevBatch,
     String? olmAccount,
     String? oidcClientId,
+  ) => storeClient(
+    homeserverUrl: homeserverUrl,
+    token: token,
+    tokenExpiresAt: tokenExpiresAt,
+    refreshToken: refreshToken,
+    userId: userId,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    prevBatch: prevBatch,
+    olmAccount: olmAccount,
+    oidcClientId: oidcClientId,
   );
 
   Future<List<Room>> getRoomList(Client client);
@@ -66,6 +103,8 @@ abstract class DatabaseApi {
     Client client,
   );
 
+  Future<void> deleteTimelineForThread(String roomId, String threadRootEventId);
+
   Future<Room?> getSingleRoom(
     Client client,
     String roomId, {
@@ -84,8 +123,6 @@ abstract class DatabaseApi {
   );
 
   Future<void> deleteTimelineForRoom(String roomId);
-
-  Future<void> deleteTimelineForThread(String roomId, String threadRootEventId);
 
   /// Stores an EventUpdate object in the database. Must be called inside of
   /// [transaction].
@@ -214,12 +251,6 @@ abstract class DatabaseApi {
     int lastReceived,
   );
 
-  Future setLastActiveUserDeviceKey(
-    int lastActive,
-    String userId,
-    String deviceId,
-  );
-
   Future setLastSentMessageUserDeviceKey(
     String lastSentMessage,
     String userId,
@@ -241,30 +272,6 @@ abstract class DatabaseApi {
 
   Future deleteOldFiles(int savedAt);
 
-  Future storeUserDeviceKeysInfo(String userId, bool outdated);
-
-  Future storeUserDeviceKey(
-    String userId,
-    String deviceId,
-    String content,
-    bool verified,
-    bool blocked,
-    int lastActive,
-  );
-
-  Future removeUserDeviceKey(String userId, String deviceId);
-
-  Future removeUserCrossSigningKey(String userId, String publicKey);
-
-  Future storeUserCrossSigningKey(
-    String userId,
-    String publicKey,
-    String content,
-    bool verified,
-    bool blocked, {
-    DateTime? trustOnFirstUseSince,
-  });
-
   Future deleteFromToDeviceQueue(int id);
 
   Future removeEvent(String eventId, String roomId);
@@ -277,27 +284,6 @@ abstract class DatabaseApi {
   );
 
   Future setRoomPrevBatch(String? prevBatch, String roomId, Client client);
-
-  Future setVerifiedUserCrossSigningKey(
-    bool verified,
-    String userId,
-    String publicKey, {
-    DateTime? trustOnFirstUseSince,
-  });
-
-  Future setBlockedUserCrossSigningKey(
-    bool blocked,
-    String userId,
-    String publicKey,
-  );
-
-  Future setVerifiedUserDeviceKey(
-    bool verified,
-    String userId,
-    String deviceId,
-  );
-
-  Future setBlockedUserDeviceKey(bool blocked, String userId, String deviceId);
 
   Future<List<Event>> getUnimportantRoomEventStatesForRoom(
     List<String> events,
@@ -319,6 +305,11 @@ abstract class DatabaseApi {
   /// auto generated methods here.
   Future insertIntoToDeviceQueue(String type, String txnId, String content);
 
+  Future<void> removeLastSentMessageUserDeviceKey(
+    String userId,
+    String deviceId,
+  );
+
   Future<List<String>> getLastSentMessageUserDeviceKey(
     String userId,
     String deviceId,
@@ -337,21 +328,6 @@ abstract class DatabaseApi {
   Future<String?> deviceIdSeen(String userId, String deviceId);
 
   Future<String?> publicKeySeen(String publicKey);
-
-  Future<void> storeSecurityIncident(SecurityIncident incident);
-
-  Future<List<SecurityIncident>> getSecurityIncidents({
-    bool includeDismissed = false,
-    int limit = 500,
-  });
-
-  Future<void> dismissSecurityIncident(String id);
-
-  Future<void> deleteSecurityIncident(String id);
-
-  Future<void> deleteOldSecurityIncidents({
-    Duration olderThan = const Duration(days: 90),
-  });
 
   Future<dynamic> close();
 
@@ -381,8 +357,20 @@ abstract class DatabaseApi {
 
   Future<DeviceKeysList?> getDeviceKeysList(String userId, Client client);
 
-  Future<void> storeDeviceKeysList(
-    String userId,
-    DeviceKeysList deviceKeysList,
-  );
+  Future<void> storeDeviceKeysList(DeviceKeysList deviceKeysList);
+
+  Future<void> storeSecurityIncident(SecurityIncident incident);
+
+  Future<List<SecurityIncident>> getSecurityIncidents({
+    bool includeDismissed = false,
+    int limit = 500,
+  });
+
+  Future<void> dismissSecurityIncident(String id);
+
+  Future<void> deleteSecurityIncident(String id);
+
+  Future<void> deleteOldSecurityIncidents({
+    required Duration olderThan,
+  });
 }

@@ -410,6 +410,7 @@ class RoomTimeline extends Timeline {
         if (newEvents[i].type == EventTypes.Encrypted) {
           newEvents[i] = await room.client.encryption!.decryptRoomEvent(
             newEvents[i],
+            waitForKeyBackupAndRetry: room.isArchived,
           );
         }
       }
@@ -502,14 +503,12 @@ class RoomTimeline extends Timeline {
     bool onlineKeyBackupOnly = true,
   }) {
     for (final event in events) {
-      if (event.type == EventTypes.Encrypted &&
-          event.messageType == MessageTypes.BadEncrypted &&
-          event.content['can_request_session'] == true) {
+      if (event.canRequestSessionKey) {
         final sessionId = event.content.tryGet<String>('session_id');
         final senderKey = event.content.tryGet<String>('sender_key');
         if (sessionId != null && senderKey != null) {
           room.client.encryption?.keyManager.maybeAutoRequest(
-            room.id,
+            room,
             sessionId,
             senderKey,
             tryOnlineBackup: tryOnlineBackup,

@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
+import 'package:meta/meta.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
 import '../matrix.dart';
@@ -31,6 +32,11 @@ class KeyManager {
   final Map<String, Completer<void>> _requestedSessionIdCompleters =
       <String, Completer<void>>{};
 
+  /// The online backup's etag when a finished backup-only key request found no
+  /// key, per request ident. Only keys added to the backup change it, so the
+  /// request is not repeated before.
+  final Map<String, String> _keyRequestMissedAtEtag = {};
+
   KeyManager(this.encryption) {
     encryption.ssss.setValidator(megolmKey, (String secret) async {
       try {
@@ -51,15 +57,14 @@ class KeyManager {
       // we got a megolm key cached, clear our requested keys and try to re-decrypt
       // last events
       _requestedSessionIdCompleters.clear();
+      _keyRequestMissedAtEtag.clear();
       for (final room in client.rooms) {
         final lastEvent = room.lastEvent;
-        if (lastEvent != null &&
-            lastEvent.type == EventTypes.Encrypted &&
-            lastEvent.content['can_request_session'] == true) {
+        if (lastEvent != null && lastEvent.canRequestSessionKey) {
           final sessionId = lastEvent.content.tryGet<String>('session_id');
           final senderKey = lastEvent.content.tryGet<String>('sender_key');
           if (sessionId != null && senderKey != null) {
-            maybeAutoRequest(room.id, sessionId, senderKey);
+            maybeAutoRequest(room, sessionId, senderKey);
           }
         }
       }
@@ -69,8 +74,11 @@ class KeyManager {
   bool get enabled => encryption.ssss.isSecret(megolmKey);
 
   /// clear all cached inbound group sessions. useful for testing
+  @visibleForTesting
   void clearInboundGroupSessions() {
     _inboundGroupSessions.clear();
+    _requestedSessionIdCompleters.clear();
+    _keyRequestMissedAtEtag.clear();
   }
 
   Future<void> setInboundGroupSession(
@@ -94,7 +102,7 @@ class KeyManager {
         senderClaimedKeys_['ed25519'] = device.ed25519Key!;
       }
     }
-    final oldSession = getInboundGroupSession(roomId, sessionId);
+    final oldSession = await loadInboundGroupSession(roomId, sessionId);
     if (content['algorithm'] != AlgorithmTypes.megolmV1AesSha2) {
       return;
     }
@@ -220,28 +228,38 @@ class KeyManager {
 
   /// Attempt auto-request for a key
   FutureOr<void> maybeAutoRequest(
-    String roomId,
+    Room room,
     String sessionId,
     String? senderKey, {
     bool tryOnlineBackup = true,
     bool onlineKeyBackupOnly = true,
     bool awaitRequest = false,
   }) async {
-    final room = client.getRoomById(roomId);
-    final requestIdent = '$roomId|$sessionId';
-    if (room != null && !client.isUnknownSession) {
-      final existingReqCompleter = _requestedSessionIdCompleters[requestIdent];
-      if (existingReqCompleter != null) {
-        if (awaitRequest) {
-          await existingReqCompleter.future;
-        }
-        // return if already exists (after awaiting completion if required)
-        return;
-      }
+    if (!onlineKeyBackupOnly && client.isUnknownSession) return;
 
-      Future<void> requestFn() async {
-        final completer = Completer<void>();
-        _requestedSessionIdCompleters[requestIdent] = completer;
+    final requestIdent = '${room.id}|$sessionId';
+    final existingReqCompleter = _requestedSessionIdCompleters[requestIdent];
+    final missedAtEtag = _keyRequestMissedAtEtag[requestIdent];
+    // The version info the SDK fetched last (refreshed by its own backup
+    // requests): no request just for this check.
+    final backupEtag = _roomKeysVersionCache?.etag;
+    if (existingReqCompleter != null &&
+        (missedAtEtag == null ||
+            backupEtag == null ||
+            missedAtEtag == backupEtag)) {
+      if (awaitRequest) {
+        await existingReqCompleter.future;
+      }
+      // return if already exists (after awaiting completion if required)
+      return;
+    }
+
+    Future<void> requestFn() async {
+      final completer = Completer<void>();
+      _requestedSessionIdCompleters[requestIdent] = completer;
+      // Concurrent callers wait for this retry instead of starting their own.
+      _keyRequestMissedAtEtag.remove(requestIdent);
+      try {
         await request(
           room,
           sessionId,
@@ -249,14 +267,27 @@ class KeyManager {
           tryOnlineBackup: tryOnlineBackup,
           onlineKeyBackupOnly: onlineKeyBackupOnly,
         );
+        // Only the backup can have the key later; a to-device request is not
+        // repeated.
+        final etag = _roomKeysVersionCache?.etag;
+        if (onlineKeyBackupOnly &&
+            etag != null &&
+            getInboundGroupSession(room.id, sessionId) == null) {
+          _keyRequestMissedAtEtag[requestIdent] = etag;
+        }
+      } catch (_) {
+        // A failed attempt must not block a later retry for this session.
+        _requestedSessionIdCompleters.remove(requestIdent);
+        rethrow;
+      } finally {
         completer.complete();
       }
+    }
 
-      if (awaitRequest) {
-        await requestFn();
-      } else {
-        runInRoot(requestFn);
-      }
+    if (awaitRequest) {
+      await requestFn();
+    } else {
+      runInRoot(requestFn);
     }
   }
 
@@ -287,7 +318,8 @@ class KeyManager {
         dbSess.sessionId != sessionId) {
       return null;
     }
-    return roomInboundGroupSessions[sessionId] = dbSess;
+    // A session set during the await is newer than the database row.
+    return roomInboundGroupSessions[sessionId] ??= dbSess;
   }
 
   Map<String, Map<String, bool>> _getDeviceKeyIdMap(
@@ -306,7 +338,7 @@ class KeyManager {
     return deviceKeyIds;
   }
 
-  /// clear all cached inbound group sessions. useful for testing
+  /// clear all cached outbound group sessions. useful for testing
   void clearOutboundGroupSessions() {
     _outboundGroupSessions.clear();
   }
@@ -416,7 +448,7 @@ class KeyManager {
 
           // check if any new devices need keys
           final newDevices = newDeviceIds.difference(oldDeviceIds);
-          if (newDeviceIds.isNotEmpty) {
+          if (newDevices.isNotEmpty) {
             devicesToReceive.addAll(
               newDeviceKeys.where(
                 (d) => d.userId == userId && newDevices.contains(d.deviceId),
@@ -739,11 +771,15 @@ class KeyManager {
   /// and stores it.
   Future<void> loadSingleKey(String roomId, String sessionId) async {
     final info = await getRoomKeysBackupInfo();
-    final ret = await client.getRoomKeyBySessionId(
-      roomId,
-      sessionId,
-      info.version,
-    );
+    late KeyBackupData ret;
+    try {
+      ret = await client.getRoomKeyBySessionId(roomId, sessionId, info.version);
+    } on MatrixException catch (e) {
+      final retryAfterMs = e.retryAfterMs;
+      if (retryAfterMs == null) rethrow;
+      await Future.delayed(Duration(milliseconds: retryAfterMs));
+      ret = await client.getRoomKeyBySessionId(roomId, sessionId, info.version);
+    }
     final keys = RoomKeys.fromJson({
       'rooms': {
         roomId: {
@@ -782,6 +818,8 @@ class KeyManager {
             err,
             stacktrace,
           );
+          // Nothing else to fall back to, so the caller can retry later.
+          if (onlineKeyBackupOnly) rethrow;
         }
       }
 

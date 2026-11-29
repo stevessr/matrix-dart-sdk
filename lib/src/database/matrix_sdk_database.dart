@@ -8,6 +8,7 @@ import 'dart:math';
 
 import 'package:sqflite_common/sqflite.dart';
 
+import '../../encryption/ssss.dart';
 import '../../encryption/utils/olm_session.dart';
 import '../../encryption/utils/outbound_group_session.dart';
 import '../../encryption/utils/ssss_cache.dart';
@@ -86,6 +87,8 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   late Box<Map> _securityIncidentsBox;
   late Box<Map> _deviceKeysListBox;
 
+  /// Is a Tuple(userId, deviceId) to the last sent message as a json map:
+  late Box<String> _lastSentOlmMessagesBox;
   @override
   final int maxFileSize;
 
@@ -153,6 +156,8 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   static const String _securityIncidentsBoxName = 'box_security_incidents';
   static const String _deviceKeysListBoxName = 'box_device_keys_list';
 
+  static const String _lastSentOlmMessagesBoxName =
+      'box_last_sent_olm_messages';
   Database? database;
 
   /// Custom [IDBFactory] used to create the indexedDB. On IO platforms it would
@@ -164,12 +169,54 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   /// like delete. Set it if you want to use sqlite FFI.
   final DatabaseFactory? sqfliteFactory;
 
+  final ({
+    Future<String?> Function(String key) read,
+    Future<void> Function(String key, String value) write,
+    Future<void> Function(String key) delete,
+  })?
+  secureStorage;
+
+  String get _secureStorageClientDataKey => 'client_data_$name';
+
+  /// Kept apart, so updating it never writes back client data read earlier.
+  String get _secureStorageOlmAccountKey => 'olm_account_$name';
+  String _getSecureStorageSSSSCacheKey(String type) =>
+      'ssss_cache_${name}_$type';
+
+  Future<Map<String, String>?> _readSecureStorageClientData() async {
+    final data = await secureStorage?.read(_secureStorageClientDataKey);
+    if (data == null) return null;
+    return (jsonDecode(data) as Map).cast<String, String>();
+  }
+
+  Future<void> _clearSecureStorage() async {
+    final secureStorage = this.secureStorage;
+    if (secureStorage == null) return;
+    await secureStorage.delete(_secureStorageClientDataKey);
+    await secureStorage.delete(_secureStorageOlmAccountKey);
+    for (final type in cacheTypes) {
+      await secureStorage.delete(_getSecureStorageSSSSCacheKey(type));
+    }
+  }
+
   static Future<MatrixSdkDatabase> init(
     String name, {
     Database? database,
     dynamic idbFactory,
     DatabaseFactory? sqfliteFactory,
     int maxFileSize = 0,
+
+    /// If provided, the database stores client data like access token and the
+    /// SSSS cache also in the provided secure storage. This is helpful in
+    /// case of a database corruption and allows easy database recovery.
+    /// Data is always stored in both places, but read from the secure storage
+    /// first.
+    ({
+      Future<String?> Function(String key) read,
+      Future<void> Function(String key, String value) write,
+      Future<void> Function(String key) delete,
+    })?
+    secureStorage,
     Uri? fileStorageLocation,
     Duration? deleteFilesAfterDuration,
   }) async {
@@ -179,6 +226,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
       idbFactory: idbFactory,
       sqfliteFactory: sqfliteFactory,
       maxFileSize: maxFileSize,
+      secureStorage: secureStorage,
       fileStorageLocation: fileStorageLocation,
       deleteFilesAfterDuration: deleteFilesAfterDuration,
     );
@@ -195,6 +243,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     this.idbFactory,
     this.sqfliteFactory,
     this.maxFileSize = 0,
+    this.secureStorage,
     Uri? fileStorageLocation,
     Duration? deleteFilesAfterDuration,
   }) {
@@ -232,6 +281,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
         _readReceiptsBoxName,
         _securityIncidentsBoxName,
         _deviceKeysListBoxName,
+        _lastSentOlmMessagesBoxName,
       },
       sqfliteDatabase: database,
       sqfliteFactory: sqfliteFactory,
@@ -267,6 +317,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     _readReceiptsBox = _collection.openBox(_readReceiptsBoxName);
     _securityIncidentsBox = _collection.openBox(_securityIncidentsBoxName);
     _deviceKeysListBox = _collection.openBox(_deviceKeysListBoxName);
+    _lastSentOlmMessagesBox = _collection.openBox(_lastSentOlmMessagesBoxName);
 
     // Check version and check if we need a migration
     final currentVersion = int.tryParse(await _clientBox.get('version') ?? '');
@@ -282,17 +333,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   Future<void> _migrateFromVersion(int currentVersion) async {
     Logs().i('Migrate store database from version $currentVersion to $version');
 
-    if (currentVersion <= 11) {
-      final deviceKeysLists = await _legacyGetUserDeviceKeys(
-        Client('migrationclient', database: this),
-      );
-      for (final entry in deviceKeysLists.entries) {
-        Logs().d('Migrate user keys', entry.key);
-        await storeDeviceKeysList(entry.key, entry.value);
-      }
-    }
-
-    if (version == 8) {
+    if (currentVersion < 8) {
       // Migrate to inbound group sessions upload queue:
       final allInboundGroupSessions = await getAllInboundGroupSessions();
       final sessionsToUpload = allInboundGroupSessions
@@ -310,10 +351,20 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
           );
         }
       });
-      if (currentVersion == 7) {
-        await _clientBox.put('version', version.toString());
-        return;
-      }
+    }
+
+    if (currentVersion < 12) {
+      await transaction(() async {
+        final deviceKeysLists = await _legacyGetUserDeviceKeys(
+          Client('migrationclient', database: this),
+        );
+        for (final entry in deviceKeysLists.entries) {
+          Logs().d('Migrate user keys', entry.key);
+          await storeDeviceKeysList(entry.value);
+        }
+      });
+      await _clientBox.put('version', version.toString());
+      if (version == 12 && currentVersion == 11) return;
     }
 
     // The default version upgrade:
@@ -346,6 +397,9 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     _readReceiptsBox.clearQuickAccessCache();
     _securityIncidentsBox.clearQuickAccessCache();
     _deviceKeysListBox.clearQuickAccessCache();
+    _lastSentOlmMessagesBox.clearQuickAccessCache();
+
+    await _clearSecureStorage();
 
     await _collection.clear();
   }
@@ -370,7 +424,12 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   });
 
   @override
-  Future<void> clearSSSSCache() => _ssssCacheBox.clear();
+  Future<void> clearSSSSCache() async {
+    for (final type in cacheTypes) {
+      await secureStorage?.delete(_getSecureStorageSSSSCacheKey(type));
+    }
+    await _ssssCacheBox.clear();
+  }
 
   @override
   Future<void> close() async => _collection.close();
@@ -437,13 +496,19 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
       );
 
   @override
-  Future<Map<String, dynamic>?> getClient(String name) =>
-      runBenchmarked('Get Client from store', () async {
-        final clientMap = await _clientBox.getAllValues();
-        clientMap.remove('version');
-        if (clientMap.isEmpty) return null;
-        return clientMap;
-      });
+  Future<Map<String, dynamic>?> getClient(String name) {
+    return runBenchmarked('Get Client from store', () async {
+      final secureStorageJson = await _readSecureStorageClientData();
+      final olmAccount = await secureStorage?.read(_secureStorageOlmAccountKey);
+
+      final clientMap = await _clientBox.getAllValues();
+      clientMap.remove('version');
+      clientMap.addAll(secureStorageJson ?? {});
+      if (olmAccount != null) clientMap['olm_account'] = olmAccount;
+      if (clientMap.isEmpty) return null;
+      return clientMap;
+    });
+  }
 
   @override
   Future<Event?> getEventById(String eventId, Room room) async {
@@ -567,15 +632,20 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   }
 
   @override
+  Future<void> removeLastSentMessageUserDeviceKey(
+    String userId,
+    String deviceId,
+  ) => _lastSentOlmMessagesBox.delete(TupleKey(userId, deviceId).toString());
+
+  @override
   Future<List<String>> getLastSentMessageUserDeviceKey(
     String userId,
     String deviceId,
   ) async {
-    final rawKeys = await getDeviceKeysList(
-      userId,
-      Client('db', database: this),
+    final messageStr = await _lastSentOlmMessagesBox.get(
+      TupleKey(userId, deviceId).toString(),
     );
-    return [?rawKeys?.deviceKeys[deviceId]?.lastSentMessage];
+    return [?messageStr];
   }
 
   @override
@@ -739,9 +809,29 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
 
   @override
   Future<SSSSCache?> getSSSSCache(String type) async {
+    final secureStorage = this.secureStorage;
+    if (secureStorage != null) {
+      final data = await secureStorage.read(
+        _getSecureStorageSSSSCacheKey(type),
+      );
+      if (data != null) {
+        return SSSSCache.fromJson(jsonDecode(data));
+      }
+    }
+
     final raw = await _ssssCacheBox.get(type);
     if (raw == null) return null;
-    return SSSSCache.fromJson(copyMap(raw));
+    final cache = SSSSCache.fromJson(copyMap(raw));
+    // Chat backup connected before secure storage was set only cached here.
+    try {
+      await secureStorage?.write(
+        _getSecureStorageSSSSCacheKey(type),
+        jsonEncode(cache.toJson()),
+      );
+    } catch (e, s) {
+      Logs().w('Unable to copy the SSSS cache to secure storage', e, s);
+    }
+    return cache;
   }
 
   @override
@@ -785,17 +875,18 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     return Event.fromJson(copyMap(state), room).asUser;
   }
 
-  /// Only for migration. Can be removed after a certain amount of time.
+  /// Only for migration. Can be removed after a certain amount of time. Also
+  /// clears everything from the old boxes!
   Future<Map<String, DeviceKeysList>> _legacyGetUserDeviceKeys(
     Client client,
   ) async {
-    final legacyUserDeviceKeysBox = _collection.openBox(
+    final legacyUserDeviceKeysBox = _collection.openBox<Map>(
       _legacyUserDeviceKeysBoxName,
     );
-    final legacyUserDeviceKeysOutdatedBox = _collection.openBox(
+    final legacyUserDeviceKeysOutdatedBox = _collection.openBox<bool>(
       _legacyUserDeviceKeysOutdatedBoxName,
     );
-    final legacyUserCrossSigningKeysBox = _collection.openBox(
+    final legacyUserCrossSigningKeysBox = _collection.openBox<Map>(
       _legacyUserCrossSigningKeysBoxName,
     );
 
@@ -808,6 +899,14 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     final userDeviceKeys = await legacyUserDeviceKeysBox.getAllValues();
     final userCrossSigningKeys = await legacyUserCrossSigningKeysBox
         .getAllValues();
+
+    // Migrate lastSentMessages
+    for (final entry in userDeviceKeys.entries) {
+      final lastSentMessage = entry.value['last_sent_message'];
+      if (lastSentMessage is! String || lastSentMessage.isEmpty) continue;
+      await _lastSentOlmMessagesBox.put(entry.key, lastSentMessage);
+    }
+
     for (final userId in deviceKeysOutdated.keys) {
       final deviceKeysBoxKeys = userDeviceKeys.keys.where((tuple) {
         final tupleKey = TupleKey.fromString(tuple);
@@ -842,8 +941,12 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
             .toList()
             .cast<Map<String, dynamic>>(),
         client,
+        skipSignatureCheck: true,
       );
     }
+    await legacyUserDeviceKeysBox.clear();
+    await legacyUserCrossSigningKeysBox.clear();
+    await legacyUserDeviceKeysOutdatedBox.clear();
     return res;
   }
 
@@ -863,19 +966,40 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   }
 
   @override
-  Future<int> insertClient(
-    String name,
-    String homeserverUrl,
-    String token,
+  Future<void> storeClient({
+    required String homeserverUrl,
+    required String token,
     DateTime? tokenExpiresAt,
     String? refreshToken,
-    String userId,
+    required String userId,
     String? deviceId,
     String? deviceName,
     String? prevBatch,
     String? olmAccount,
     String? oidcClientId,
-  ) async {
+  }) async {
+    final secureStorage = this.secureStorage;
+    if (secureStorage != null) {
+      await secureStorage.write(
+        _secureStorageClientDataKey,
+        jsonEncode({
+          'homeserver_url': homeserverUrl,
+          'token': token,
+          'token_expires_at': ?tokenExpiresAt?.millisecondsSinceEpoch
+              .toString(),
+          'user_id': userId,
+          'refresh_token': ?refreshToken,
+          'oidc_client_id': ?oidcClientId,
+          'device_id': ?deviceId,
+          'device_name': ?deviceName,
+        }),
+      );
+      if (olmAccount == null) {
+        await secureStorage.delete(_secureStorageOlmAccountKey);
+      } else {
+        await secureStorage.write(_secureStorageOlmAccountKey, olmAccount);
+      }
+    }
     await transaction(() async {
       await _clientBox.put('homeserver_url', homeserverUrl);
       await _clientBox.put('token', token);
@@ -918,10 +1042,11 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
       } else {
         await _clientBox.put('olm_account', olmAccount);
       }
-      await _clientBox.delete('sync_filter_id');
     });
-    return 0;
+    return;
   }
+
+  int _toDeviceShift = 0;
 
   @override
   Future<int> insertIntoToDeviceQueue(
@@ -929,7 +1054,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     String txnId,
     String content,
   ) async {
-    final id = DateTime.now().millisecondsSinceEpoch;
+    final id = DateTime.now().millisecondsSinceEpoch + (_toDeviceShift++);
     await _toDeviceQueueBox.put(id.toString(), {
       'type': type,
       'txn_id': txnId,
@@ -986,73 +1111,14 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   }
 
   @override
-  Future<void> removeUserCrossSigningKey(
-    String userId,
-    String publicKey,
-  ) async {
-    final keys = await getDeviceKeysList(userId, Client('db', database: this));
-    if (keys == null || !keys.crossSigningKeys.containsKey(publicKey)) return;
-    keys.crossSigningKeys.remove(publicKey);
-    await storeDeviceKeysList(userId, keys);
-  }
-
-  @override
-  Future<void> removeUserDeviceKey(String userId, String deviceId) async {
-    final keys = await getDeviceKeysList(userId, Client('db', database: this));
-    if (keys == null || !keys.deviceKeys.containsKey(deviceId)) return;
-    keys.deviceKeys.remove(deviceId);
-    await storeDeviceKeysList(userId, keys);
-  }
-
-  @override
-  Future<void> setBlockedUserCrossSigningKey(
-    bool blocked,
-    String userId,
-    String publicKey,
-  ) async {
-    final keys = await getDeviceKeysList(userId, Client('db', database: this));
-    if (keys == null || !keys.crossSigningKeys.containsKey(publicKey)) return;
-    keys.crossSigningKeys[publicKey]?.blocked = blocked;
-    await storeDeviceKeysList(userId, keys);
-  }
-
-  @override
-  Future<void> setBlockedUserDeviceKey(
-    bool blocked,
-    String userId,
-    String deviceId,
-  ) async {
-    final keys = await getDeviceKeysList(userId, Client('db', database: this));
-    if (keys == null || !keys.deviceKeys.containsKey(deviceId)) return;
-    keys.deviceKeys[deviceId]?.blocked = blocked;
-    await storeDeviceKeysList(userId, keys);
-  }
-
-  @override
-  Future<void> setLastActiveUserDeviceKey(
-    int lastActive,
-    String userId,
-    String deviceId,
-  ) async {
-    final keys = await getDeviceKeysList(userId, Client('db', database: this));
-    if (keys == null || !keys.deviceKeys.containsKey(deviceId)) return;
-    keys.deviceKeys[deviceId]?.lastActive = DateTime.fromMillisecondsSinceEpoch(
-      lastActive,
-    );
-    await storeDeviceKeysList(userId, keys);
-  }
-
-  @override
   Future<void> setLastSentMessageUserDeviceKey(
     String lastSentMessage,
     String userId,
     String deviceId,
-  ) async {
-    final keys = await getDeviceKeysList(userId, Client('db', database: this));
-    if (keys == null || !keys.deviceKeys.containsKey(deviceId)) return;
-    keys.deviceKeys[deviceId]?.lastSentMessage = lastSentMessage;
-    await storeDeviceKeysList(userId, keys);
-  }
+  ) => _lastSentOlmMessagesBox.put(
+    TupleKey(userId, deviceId).toString(),
+    lastSentMessage,
+  );
 
   @override
   Future<void> setRoomPrevBatch(
@@ -1069,6 +1135,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   }
 
   @override
+  @override
   Future<void> setThreadPrevBatch(
     String? prevBatch,
     String roomId,
@@ -1083,37 +1150,6 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     thread.prev_batch = prevBatch;
     await _threadsBox.put(roomId, thread.toJson());
     return;
-  }
-
-  @override
-  Future<void> setVerifiedUserCrossSigningKey(
-    bool verified,
-    String userId,
-    String publicKey, {
-    DateTime? trustOnFirstUseSince,
-  }) async {
-    final keys = await getDeviceKeysList(userId, Client('db', database: this));
-    if (keys == null || !keys.crossSigningKeys.containsKey(publicKey)) return;
-    keys.crossSigningKeys[publicKey]?.setDirectVerified(verified);
-    if (trustOnFirstUseSince != null) {
-      keys.crossSigningKeys[publicKey]?.trustOnFirstUse(
-        since: trustOnFirstUseSince,
-        updateInDatabase: false,
-      );
-    }
-    await storeDeviceKeysList(userId, keys);
-  }
-
-  @override
-  Future<void> setVerifiedUserDeviceKey(
-    bool verified,
-    String userId,
-    String deviceId,
-  ) async {
-    final keys = await getDeviceKeysList(userId, Client('db', database: this));
-    if (keys == null || !keys.deviceKeys.containsKey(deviceId)) return;
-    keys.deviceKeys[deviceId]?.setDirectVerified(verified);
-    await storeDeviceKeysList(userId, keys);
   }
 
   @override
@@ -1225,6 +1261,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
         // Status changes from 1 -> 2? Make sure event is correctly sorted.
         eventIds.remove(eventId);
         eventIds.insert(0, eventId);
+        await _timelineFragmentsBox.put(key, eventIds);
       }
 
       // If event comes from server timeline, remove sending events with this ID
@@ -1483,15 +1520,22 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     String ciphertext,
     String content,
   ) async {
-    await _ssssCacheBox.put(
-      type,
-      SSSSCache(
-        type: type,
-        keyId: keyId,
-        ciphertext: ciphertext,
-        content: content,
-      ).toJson(),
-    );
+    final json = SSSSCache(
+      type: type,
+      keyId: keyId,
+      ciphertext: ciphertext,
+      content: content,
+    ).toJson();
+
+    final secureStorage = this.secureStorage;
+    if (secureStorage != null) {
+      await secureStorage.write(
+        _getSecureStorageSSSSCacheKey(type),
+        jsonEncode(json),
+      );
+    }
+
+    await _ssssCacheBox.put(type, json);
   }
 
   @override
@@ -1500,131 +1544,12 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   }
 
   @override
-  Future<void> storeUserCrossSigningKey(
-    String userId,
-    String publicKey,
-    String content,
-    bool verified,
-    bool blocked, {
-    DateTime? trustOnFirstUseSince,
-  }) async {
-    final tmpClient = Client('db', database: this);
-    final keys =
-        await getDeviceKeysList(userId, tmpClient) ??
-        DeviceKeysList(userId, tmpClient);
-    keys.crossSigningKeys[publicKey] = CrossSigningKey.fromDbJson({
-      'user_id': userId,
-      'public_key': publicKey,
-      'content': content,
-      'verified': verified,
-      'blocked': blocked,
-      if (trustOnFirstUseSince != null)
-        'tofu': trustOnFirstUseSince.millisecondsSinceEpoch,
-    }, tmpClient);
-    await storeDeviceKeysList(userId, keys);
-  }
-
-  @override
-  Future<void> storeUserDeviceKey(
-    String userId,
-    String deviceId,
-    String content,
-    bool verified,
-    bool blocked,
-    int lastActive,
-  ) async {
-    final tmpClient = Client('db', database: this);
-    final keys =
-        await getDeviceKeysList(userId, tmpClient) ??
-        DeviceKeysList(userId, tmpClient);
-
-    keys.deviceKeys[deviceId] = DeviceKeys.fromDb({
-      'user_id': userId,
-      'device_id': deviceId,
-      'content': content,
-      'verified': verified,
-      'blocked': blocked,
-      'last_active': lastActive,
-      'last_sent_message': keys.deviceKeys[deviceId]?.lastSentMessage ?? '',
-    }, tmpClient);
-    await storeDeviceKeysList(userId, keys);
-  }
-
-  @override
-  Future<void> storeUserDeviceKeysInfo(String userId, bool outdated) async {
-    final tmpClient = Client('db', database: this);
-    final keys =
-        await getDeviceKeysList(userId, tmpClient) ??
-        DeviceKeysList(userId, tmpClient);
-    keys.outdated = outdated;
-    await storeDeviceKeysList(userId, keys);
-  }
-
-  @override
   Future<void> transaction(Future<void> Function() action) =>
       _collection.transaction(action);
 
   @override
-  Future<void> updateClient(
-    String homeserverUrl,
-    String token,
-    DateTime? tokenExpiresAt,
-    String? refreshToken,
-    String userId,
-    String? deviceId,
-    String? deviceName,
-    String? prevBatch,
-    String? olmAccount,
-    String? oidcClientId,
-  ) async {
-    await transaction(() async {
-      await _clientBox.put('homeserver_url', homeserverUrl);
-      await _clientBox.put('token', token);
-      if (tokenExpiresAt == null) {
-        await _clientBox.delete('token_expires_at');
-      } else {
-        await _clientBox.put(
-          'token_expires_at',
-          tokenExpiresAt.millisecondsSinceEpoch.toString(),
-        );
-      }
-      if (refreshToken == null) {
-        await _clientBox.delete('refresh_token');
-      } else {
-        await _clientBox.put('refresh_token', refreshToken);
-      }
-      if (oidcClientId == null) {
-        await _clientBox.delete('oidc_client_id');
-      } else {
-        await _clientBox.put('oidc_client_id', oidcClientId);
-      }
-      await _clientBox.put('user_id', userId);
-      if (deviceId == null) {
-        await _clientBox.delete('device_id');
-      } else {
-        await _clientBox.put('device_id', deviceId);
-      }
-      if (deviceName == null) {
-        await _clientBox.delete('device_name');
-      } else {
-        await _clientBox.put('device_name', deviceName);
-      }
-      if (prevBatch == null) {
-        await _clientBox.delete('prev_batch');
-      } else {
-        await _clientBox.put('prev_batch', prevBatch);
-      }
-      if (olmAccount == null) {
-        await _clientBox.delete('olm_account');
-      } else {
-        await _clientBox.put('olm_account', olmAccount);
-      }
-    });
-    return;
-  }
-
-  @override
   Future<void> updateClientKeys(String olmAccount) async {
+    await secureStorage?.write(_secureStorageOlmAccountKey, olmAccount);
     await _clientBox.put('olm_account', olmAccount);
     return;
   }
@@ -1786,13 +1711,14 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
           .getAllValues(),
       _olmSessionsBoxName: await _olmSessionsBox.getAllValues(),
       _deviceKeysListBoxName: await _deviceKeysListBox.getAllValues(),
+      _lastSentOlmMessagesBoxName: await _lastSentOlmMessagesBox.getAllValues(),
+      _securityIncidentsBoxName: await _securityIncidentsBox.getAllValues(),
       _ssssCacheBoxName: await _ssssCacheBox.getAllValues(),
       _presencesBoxName: await _presencesBox.getAllValues(),
       _timelineFragmentsBoxName: await _timelineFragmentsBox.getAllValues(),
       _eventsBoxName: await _eventsBox.getAllValues(),
       _seenDeviceIdsBoxName: await _seenDeviceIdsBox.getAllValues(),
       _seenDeviceKeysBoxName: await _seenDeviceKeysBox.getAllValues(),
-      _securityIncidentsBoxName: await _securityIncidentsBox.getAllValues(),
     };
     final json = jsonEncode(dataMap);
     await clear();
@@ -1858,6 +1784,12 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
       }
       for (final key in json[_deviceKeysListBoxName]!.keys) {
         await _deviceKeysListBox.put(key, json[_deviceKeysListBoxName]![key]);
+      }
+      for (final key in json[_lastSentOlmMessagesBoxName]!.keys) {
+        await _lastSentOlmMessagesBox.put(
+          key,
+          json[_lastSentOlmMessagesBoxName]![key],
+        );
       }
       for (final key in json[_ssssCacheBoxName]!.keys) {
         await _ssssCacheBox.put(key, json[_ssssCacheBoxName]![key]);
@@ -1973,6 +1905,7 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
 
   @override
   Future<void> delete() async {
+    await _clearSecureStorage();
     // database?.path is null on web
     await _collection.deleteDatabase(
       database?.path ?? name,
@@ -2019,32 +1952,43 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
   @override
   Future<DeviceKeysList?> getDeviceKeysList(
     String userId,
-    Client client,
-  ) async {
+    Client client, {
+    bool skipSignatureCheck = false,
+  }) async {
     final raw = await _deviceKeysListBox.get(userId);
     if (raw == null) return null;
     final json = copyMap(raw);
-    return DeviceKeysList.fromJson(json, client);
+    return DeviceKeysList.fromJson(
+      json,
+      client,
+      skipSignatureCheck: skipSignatureCheck,
+    );
   }
 
   @override
-  Future<void> storeDeviceKeysList(
-    String userId,
-    DeviceKeysList deviceKeysList,
-  ) => _deviceKeysListBox.put(userId, deviceKeysList.toJson());
+  Future<void> storeDeviceKeysList(DeviceKeysList deviceKeysList) =>
+      _deviceKeysListBox.put(deviceKeysList.userId, deviceKeysList.toJson());
 
   @override
-  Future<Map<String, DeviceKeysList>> getUserDeviceKeys(Client client) async {
-    final raw = await _deviceKeysListBox.getAllValues();
-    return raw.map((k, v) {
-      try {
-        return MapEntry(k, DeviceKeysList.fromJson(copyMap(v), client));
-      } catch (e, s) {
-        Logs().w('Unable to parse device keys list for $k', e, s);
-        return MapEntry(k, DeviceKeysList(k, client, outdated: true));
-      }
-    });
-  }
+  Future<Map<String, DeviceKeysList>> getUserDeviceKeys(Client client) =>
+      runBenchmarked('Get all user device keys from store', () async {
+        final raw = await _deviceKeysListBox.getAllValues();
+        return raw.map((k, v) {
+          try {
+            return MapEntry(
+              k,
+              DeviceKeysList.fromJson(
+                copyMap(v),
+                client,
+                skipSignatureCheck: true, // Check was on put into db already
+              ),
+            );
+          } catch (e, s) {
+            Logs().w('Unable to parse device keys list for $k', e, s);
+            return MapEntry(k, DeviceKeysList(k, client, outdated: true));
+          }
+        });
+      });
 }
 
 class TupleKey {

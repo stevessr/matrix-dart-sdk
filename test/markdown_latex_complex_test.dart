@@ -10,7 +10,7 @@ void main() {
     test('keeps escaped dollars inside one math node', () {
       expect(
         markdown(r'cost $\text{price \$5}$'),
-        'cost <span data-mx-maths="\\text{price \\$5}"><code>\\text{price \\$5}</code></span>',
+        r'cost <span data-mx-maths="\text{price \$5}"><code>\text{price \$5}</code></span>',
       );
     });
 

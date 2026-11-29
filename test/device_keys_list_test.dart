@@ -85,7 +85,11 @@ void main() async {
       );
       expect(
         deviceKeysList.toJson(),
-        DeviceKeysList.fromJson(deviceKeysList.toJson(), client).toJson(),
+        DeviceKeysList.fromJson(
+          deviceKeysList.toJson(),
+          client,
+          skipSignatureCheck: true,
+        ).toJson(),
       );
     });
 
@@ -152,7 +156,7 @@ void main() async {
       client.shareKeysWith = ShareKeysWith.all;
       expect(key.encryptToDevice, true);
 
-      client.shareKeysWith = ShareKeysWith.directlyVerifiedOnly;
+      client.shareKeysWith = ShareKeysWith.verifiedOnly;
       expect(key.encryptToDevice, false);
       await key.setVerified(true);
       expect(key.encryptToDevice, true);
