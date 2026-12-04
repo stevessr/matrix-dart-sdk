@@ -73,9 +73,7 @@ void main() {
               'rel_type': 'm.reference',
               'event_id': 'testevent',
             },
-            'org.matrix.msc3381.poll.response': {
-              'answers': ['pepsi'],
-            },
+            PollEventContent.selectionsKey: ['pepsi'],
           },
           type: PollEventContent.responseType,
           eventId: 'testevent2',
@@ -96,9 +94,8 @@ void main() {
               'rel_type': 'm.reference',
               'event_id': 'testevent',
             },
-            'org.matrix.msc3381.poll.end': {},
           },
-          type: PollEventContent.responseType,
+          type: PollEventContent.endType,
           eventId: 'testevent3',
           senderId: client.userID!,
           originServerTs: DateTime.now().subtract(const Duration(seconds: 8)),
@@ -113,7 +110,7 @@ void main() {
       expect(respondeEventId, '1234');
     });
 
-    test('Check Poll Start Event without top-level fallback text', () async {
+    test('Parse legacy (unstable) poll start event', () async {
       final room = client.getRoomById(roomId)!;
       final event = Event(
         content: {
@@ -136,7 +133,7 @@ void main() {
             },
           },
         },
-        type: PollEventContent.startType,
+        type: PollEventContent.unstableStartType,
         eventId: 'pollWithoutFallback',
         senderId: '@arseny1:matrix.luanti.ru',
         originServerTs: DateTime.now(),
@@ -216,9 +213,7 @@ void main() {
                 'rel_type': RelationshipTypes.reference,
                 'event_id': 'poll_frag_1',
               },
-              PollEventContent.responseType: {
-                'answers': ['pepsi'],
-              },
+              PollEventContent.selectionsKey: ['pepsi'],
             },
           },
           {
@@ -233,9 +228,7 @@ void main() {
                 'rel_type': RelationshipTypes.reference,
                 'event_id': 'poll_frag_1',
               },
-              PollEventContent.responseType: {
-                'answers': ['coca'],
-              },
+              PollEventContent.selectionsKey: ['coca'],
             },
           },
         ],
@@ -310,7 +303,7 @@ void main() {
                 'rel_type': RelationshipTypes.reference,
                 'event_id': 'poll_ctx_1',
               },
-              PollEventContent.responseType: {
+              PollEventContent.unstableResponseType: {
                 'answers': ['dart'],
               },
             },
@@ -327,7 +320,7 @@ void main() {
                 'rel_type': RelationshipTypes.reference,
                 'event_id': 'poll_ctx_1',
               },
-              PollEventContent.responseType: {
+              PollEventContent.unstableResponseType: {
                 'answers': ['rust'],
               },
             },
@@ -445,7 +438,7 @@ void main() {
 
         void stubEnd(String txid) =>
             (FakeMatrixApi.currentApi!.api['PUT'] ??=
-                    {})['/client/v3/rooms/!696r7674%3Aexample.com/send/org.matrix.msc3381.poll.end/$txid'] =
+                    {})['/client/v3/rooms/!696r7674%3Aexample.com/send/m.poll.end/$txid'] =
                 (req) => {'event_id': txid};
 
         const other = '@someone:example.com';

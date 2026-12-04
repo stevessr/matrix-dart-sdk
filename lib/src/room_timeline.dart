@@ -442,7 +442,7 @@ class RoomTimeline extends Timeline {
 
     await Future.wait(
       newEvents
-          .where((event) => event.type == PollEventContent.startType)
+          .where((event) => PollEventContent.isPollStartType(event.type))
           .map(
             (event) => fetchAggregatedEvents(
               event.eventId,

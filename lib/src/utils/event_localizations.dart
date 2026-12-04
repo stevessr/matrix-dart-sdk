@@ -298,6 +298,12 @@ abstract class EventLocalizations {
     PollEventContent.startType: (event, i18n, body) => i18n.startedAPoll(
       event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
     ),
+    PollEventContent.unstableStartType: (event, i18n, body) =>
+        i18n.startedAPoll(
+          event.senderFromMemoryOrFallback.calcDisplayname(i18n: i18n),
+        ),
     PollEventContent.endType: (event, i18n, body) => i18n.pollHasBeenEnded,
+    PollEventContent.unstableEndType: (event, i18n, body) =>
+        i18n.pollHasBeenEnded,
   };
 }
