@@ -4,6 +4,8 @@
 
 import 'package:collection/collection.dart';
 
+import '../../../matrix_api_lite/utils/try_get_map_extension.dart';
+
 class PollEventContent {
   final String mText;
   final PollStartContent pollStartContent;
@@ -14,10 +16,15 @@ class PollEventContent {
   static const String responseType = 'org.matrix.msc3381.poll.response';
   static const String endType = 'org.matrix.msc3381.poll.end';
 
-  factory PollEventContent.fromJson(Map<String, dynamic> json) =>
+  factory PollEventContent.fromJson(Map<String, Object?> json) =>
       PollEventContent(
-        mText: json[mTextJsonKey],
-        pollStartContent: PollStartContent.fromJson(json[startType]),
+        mText:
+            json.tryGet<String>(mTextJsonKey) ??
+            json.tryGet<String>('body') ??
+            '',
+        pollStartContent: PollStartContent.fromJson(
+          json.tryGetMap<String, Object?>(startType) ?? const {},
+        ),
       );
 
   Map<String, dynamic> toJson() => {
@@ -39,15 +46,17 @@ class PollStartContent {
     required this.answers,
   });
 
-  factory PollStartContent.fromJson(Map<String, dynamic> json) =>
+  factory PollStartContent.fromJson(Map<String, Object?> json) =>
       PollStartContent(
         kind: PollKind.values.singleWhereOrNull(
           (kind) => kind.name == json['kind'],
         ),
-        maxSelections: json['max_selections'],
-        question: PollQuestion.fromJson(json['question']),
-        answers: (json['answers'] as List)
-            .map((i) => PollAnswer.fromJson(i))
+        maxSelections: json.tryGet<int>('max_selections') ?? 1,
+        question: PollQuestion.fromJson(
+          json.tryGetMap<String, Object?>('question') ?? const {},
+        ),
+        answers: (json.tryGetList<Map<String, Object?>>('answers') ?? const [])
+            .map(PollAnswer.fromJson)
             .toList(),
       );
 
@@ -64,8 +73,12 @@ class PollQuestion {
 
   const PollQuestion({required this.mText});
 
-  factory PollQuestion.fromJson(Map<String, dynamic> json) =>
-      PollQuestion(mText: json[PollEventContent.mTextJsonKey] ?? json['body']);
+  factory PollQuestion.fromJson(Map<String, Object?> json) => PollQuestion(
+    mText:
+        json.tryGet<String>(PollEventContent.mTextJsonKey) ??
+        json.tryGet<String>('body') ??
+        '',
+  );
 
   Map<String, dynamic> toJson() => {
     PollEventContent.mTextJsonKey: mText,
@@ -82,8 +95,11 @@ class PollAnswer {
   const PollAnswer({required this.id, required this.mText});
 
   factory PollAnswer.fromJson(Map<String, Object?> json) => PollAnswer(
-    id: json['id'] as String,
-    mText: json[PollEventContent.mTextJsonKey] as String,
+    id: json.tryGet<String>('id') ?? '',
+    mText:
+        json.tryGet<String>(PollEventContent.mTextJsonKey) ??
+        json.tryGet<String>('body') ??
+        '',
   );
 
   Map<String, Object?> toJson() => {

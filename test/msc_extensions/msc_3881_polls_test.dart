@@ -113,6 +113,56 @@ void main() {
       expect(respondeEventId, '1234');
     });
 
+    test('Check Poll Start Event without top-level fallback text', () async {
+      final room = client.getRoomById(roomId)!;
+      final event = Event(
+        content: {
+          'body': '',
+          'org.matrix.msc3381.poll.start': {
+            'answers': [
+              {
+                'id': '67f16a81-b47b-49b2-9ae3-d33bcec02d3f',
+                'org.matrix.msc1767.text': '1',
+              },
+              {
+                'id': 'e7f796de-557c-45a4-a84e-00e2b3bdd5ca',
+                'org.matrix.msc1767.text': '2',
+              },
+            ],
+            'kind': 'org.matrix.msc3381.poll.disclosed',
+            'max_selections': 1,
+            'question': {
+              'org.matrix.msc1767.text': 'оцените снеговика от 1 до 10',
+            },
+          },
+        },
+        type: PollEventContent.startType,
+        eventId: 'pollWithoutFallback',
+        senderId: '@arseny1:matrix.luanti.ru',
+        originServerTs: DateTime.now(),
+        room: room,
+      );
+
+      final poll = event.parsedPollEventContent;
+      expect(poll.mText, '');
+      expect(poll.pollStartContent.maxSelections, 1);
+      expect(poll.pollStartContent.kind, PollKind.disclosed);
+      expect(
+        poll.pollStartContent.question.mText,
+        'оцените снеговика от 1 до 10',
+      );
+      expect(poll.pollStartContent.answers.map((a) => a.id), [
+        '67f16a81-b47b-49b2-9ae3-d33bcec02d3f',
+        'e7f796de-557c-45a4-a84e-00e2b3bdd5ca',
+      ]);
+      expect(poll.pollStartContent.answers.map((a) => a.mText), ['1', '2']);
+
+      final responseEventId = await event.answerPoll([
+        '67f16a81-b47b-49b2-9ae3-d33bcec02d3f',
+      ], txid: '1234');
+      expect(responseEventId, '1234');
+    });
+
     test('fetchPollResponses on fragmented timeline', () async {
       final room = client.getRoomById(roomId)!;
       final pollEventContent = PollEventContent(
