@@ -248,7 +248,7 @@ class Event extends MatrixEvent {
     originServerTs: originServerTs,
   );
 
-  String get messageType => type == EventTypes.PollStart
+  String get messageType => PollEventContent.isPollStartType(type)
       ? MessageTypes.Poll
       : type == EventTypes.Sticker
       ? MessageTypes.Sticker

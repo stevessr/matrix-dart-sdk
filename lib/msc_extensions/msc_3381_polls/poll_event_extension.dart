@@ -8,19 +8,19 @@ import '../../matrix.dart';
 
 extension PollEventExtension on Event {
   PollEventContent get parsedPollEventContent {
-    assert(type == PollEventContent.startType);
+    assert(PollEventContent.isPollStartType(type));
     return PollEventContent.fromJson(content);
   }
 
   /// Returns a Map of user IDs to a Set of answer IDs.
   Map<String, Set<String>> getPollResponses(Timeline timeline) {
-    assert(type == PollEventContent.startType);
+    assert(PollEventContent.isPollStartType(type));
     final aggregatedEvents = timeline
         .aggregatedEvents[eventId]?[RelationshipTypes.reference]
         ?.toList();
     if (aggregatedEvents == null || aggregatedEvents.isEmpty) return {};
     aggregatedEvents.removeWhere(
-      (event) => event.type != PollEventContent.responseType,
+      (event) => !PollEventContent.isPollResponseType(event.type),
     );
 
     final responses = <String, Event>{};
@@ -45,7 +45,12 @@ extension PollEventExtension on Event {
       (userId, event) => MapEntry(
         userId,
         event.content
-                .tryGetMap<String, Object?>(PollEventContent.responseType)
+                .tryGetList<String>(PollEventContent.selectionsKey)
+                ?.toSet() ??
+            event.content
+                .tryGetMap<String, Object?>(
+                  PollEventContent.unstableResponseType,
+                )
                 ?.tryGetList<String>('answers')
                 ?.toSet() ??
             {},
@@ -58,12 +63,12 @@ extension PollEventExtension on Event {
   /// After fetching, the existing sync [getPollResponses] method will
   /// return the correct data from [timeline.aggregatedEvents].
   Future<void> fetchPollResponses(Timeline timeline) async {
-    assert(type == PollEventContent.startType);
+    assert(PollEventContent.isPollStartType(type));
     await timeline.fetchAggregatedEvents(eventId, RelationshipTypes.reference);
   }
 
   Event? _getEndPollEvent(Timeline timeline) {
-    assert(type == PollEventContent.startType);
+    assert(PollEventContent.isPollStartType(type));
     final aggregatedEvents =
         timeline.aggregatedEvents[eventId]?[RelationshipTypes.reference];
     if (aggregatedEvents == null || aggregatedEvents.isEmpty) return null;
@@ -76,8 +81,7 @@ extension PollEventExtension on Event {
         50;
 
     return aggregatedEvents.firstWhereOrNull((event) {
-      if (event.content.tryGetMap<String, Object?>(PollEventContent.endType) ==
-          null) {
+      if (!PollEventContent.isPollEndType(event.type)) {
         return false;
       }
 
@@ -100,7 +104,7 @@ extension PollEventExtension on Event {
       _getEndPollEvent(timeline) != null;
 
   Future<String?> answerPoll(List<String> answerIds, {String? txid}) {
-    if (type != PollEventContent.startType) {
+    if (!PollEventContent.isPollStartType(type)) {
       throw Exception('Event is not a poll.');
     }
     if (answerIds.length >
@@ -113,7 +117,7 @@ extension PollEventExtension on Event {
           'rel_type': RelationshipTypes.reference,
           'event_id': eventId,
         },
-        PollEventContent.responseType: {'answers': answerIds},
+        PollEventContent.selectionsKey: answerIds,
       },
       type: PollEventContent.responseType,
       txid: txid,
@@ -133,7 +137,7 @@ extension PollEventExtension on Event {
   /// current user is neither the poll creator nor allowed to redact in the
   /// room.
   Future<String?> endPoll({String? txid}) {
-    if (type != PollEventContent.startType) {
+    if (!PollEventContent.isPollStartType(type)) {
       throw Exception('Event is not a poll.');
     }
     if (senderId != room.client.userID && !room.canRedact) {
@@ -145,7 +149,9 @@ extension PollEventExtension on Event {
           'rel_type': RelationshipTypes.reference,
           'event_id': eventId,
         },
-        PollEventContent.endType: {},
+        PollEventContent.mTextJsonKey: [
+          {'body': 'Ended poll', 'mimetype': 'text/plain'},
+        ],
       },
       type: PollEventContent.endType,
       txid: txid,

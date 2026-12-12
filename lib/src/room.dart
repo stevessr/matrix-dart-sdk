@@ -2052,7 +2052,7 @@ class Room {
     if (eventContextId != null) {
       await Future.wait(
         chunk.events
-            .where((event) => event.type == PollEventContent.startType)
+            .where((event) => PollEventContent.isPollStartType(event.type))
             .map(
               (event) => timeline.fetchAggregatedEvents(
                 event.eventId,

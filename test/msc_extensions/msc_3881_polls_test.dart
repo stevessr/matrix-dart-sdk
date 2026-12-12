@@ -73,9 +73,7 @@ void main() {
               'rel_type': 'm.reference',
               'event_id': 'testevent',
             },
-            'org.matrix.msc3381.poll.response': {
-              'answers': ['pepsi'],
-            },
+            PollEventContent.selectionsKey: ['pepsi'],
           },
           type: PollEventContent.responseType,
           eventId: 'testevent2',
@@ -96,9 +94,8 @@ void main() {
               'rel_type': 'm.reference',
               'event_id': 'testevent',
             },
-            'org.matrix.msc3381.poll.end': {},
           },
-          type: PollEventContent.responseType,
+          type: PollEventContent.endType,
           eventId: 'testevent3',
           senderId: client.userID!,
           originServerTs: DateTime.now().subtract(const Duration(seconds: 8)),
@@ -111,6 +108,56 @@ void main() {
         'pepsi',
       ], txid: '1234');
       expect(respondeEventId, '1234');
+    });
+
+    test('Parse legacy (unstable) poll start event', () async {
+      final room = client.getRoomById(roomId)!;
+      final event = Event(
+        content: {
+          'body': '',
+          'org.matrix.msc3381.poll.start': {
+            'answers': [
+              {
+                'id': '67f16a81-b47b-49b2-9ae3-d33bcec02d3f',
+                'org.matrix.msc1767.text': '1',
+              },
+              {
+                'id': 'e7f796de-557c-45a4-a84e-00e2b3bdd5ca',
+                'org.matrix.msc1767.text': '2',
+              },
+            ],
+            'kind': 'org.matrix.msc3381.poll.disclosed',
+            'max_selections': 1,
+            'question': {
+              'org.matrix.msc1767.text': 'оцените снеговика от 1 до 10',
+            },
+          },
+        },
+        type: PollEventContent.unstableStartType,
+        eventId: 'pollWithoutFallback',
+        senderId: '@arseny1:matrix.luanti.ru',
+        originServerTs: DateTime.now(),
+        room: room,
+      );
+
+      final poll = event.parsedPollEventContent;
+      expect(poll.mText, '');
+      expect(poll.pollStartContent.maxSelections, 1);
+      expect(poll.pollStartContent.kind, PollKind.disclosed);
+      expect(
+        poll.pollStartContent.question.mText,
+        'оцените снеговика от 1 до 10',
+      );
+      expect(poll.pollStartContent.answers.map((a) => a.id), [
+        '67f16a81-b47b-49b2-9ae3-d33bcec02d3f',
+        'e7f796de-557c-45a4-a84e-00e2b3bdd5ca',
+      ]);
+      expect(poll.pollStartContent.answers.map((a) => a.mText), ['1', '2']);
+
+      final responseEventId = await event.answerPoll([
+        '67f16a81-b47b-49b2-9ae3-d33bcec02d3f',
+      ], txid: '1234');
+      expect(responseEventId, '1234');
     });
 
     test('fetchPollResponses on fragmented timeline', () async {
@@ -166,9 +213,7 @@ void main() {
                 'rel_type': RelationshipTypes.reference,
                 'event_id': 'poll_frag_1',
               },
-              PollEventContent.responseType: {
-                'answers': ['pepsi'],
-              },
+              PollEventContent.selectionsKey: ['pepsi'],
             },
           },
           {
@@ -183,9 +228,7 @@ void main() {
                 'rel_type': RelationshipTypes.reference,
                 'event_id': 'poll_frag_1',
               },
-              PollEventContent.responseType: {
-                'answers': ['coca'],
-              },
+              PollEventContent.selectionsKey: ['coca'],
             },
           },
         ],
@@ -260,7 +303,7 @@ void main() {
                 'rel_type': RelationshipTypes.reference,
                 'event_id': 'poll_ctx_1',
               },
-              PollEventContent.responseType: {
+              PollEventContent.unstableResponseType: {
                 'answers': ['dart'],
               },
             },
@@ -277,7 +320,7 @@ void main() {
                 'rel_type': RelationshipTypes.reference,
                 'event_id': 'poll_ctx_1',
               },
-              PollEventContent.responseType: {
+              PollEventContent.unstableResponseType: {
                 'answers': ['rust'],
               },
             },
@@ -395,7 +438,7 @@ void main() {
 
         void stubEnd(String txid) =>
             (FakeMatrixApi.currentApi!.api['PUT'] ??=
-                    {})['/client/v3/rooms/!696r7674%3Aexample.com/send/org.matrix.msc3381.poll.end/$txid'] =
+                    {})['/client/v3/rooms/!696r7674%3Aexample.com/send/m.poll.end/$txid'] =
                 (req) => {'event_id': txid};
 
         const other = '@someone:example.com';
