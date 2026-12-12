@@ -17,7 +17,7 @@ void main() async {
   group('Bundled relations', () {
     Logs().level = Level.error;
 
-    final room = Room(id: '!1234', client: client);
+    final room = Room(id: RoomId('!1234'), client: client);
 
     final bundledEditJson = <String, Object?>{
       'event_id': '\$edit1',

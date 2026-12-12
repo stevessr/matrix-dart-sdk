@@ -109,24 +109,29 @@ void main() {
           'testclient',
           database: await getMatrixSdkDatabase(),
         );
-        await database.storeRoomUpdate('!testroom', roomUpdate, null, client);
+        await database.storeRoomUpdate(
+          RoomId('!testroom'),
+          roomUpdate,
+          null,
+          client,
+        );
         final rooms = await database.getRoomList(client);
         expect(rooms.single.id, '!testroom');
       });
       test('getSingleRoom', () async {
         final room = await database.getSingleRoom(
           Client('testclient', database: await getMatrixSdkDatabase()),
-          '!testroom',
+          RoomId('!testroom'),
         );
         expect(room?.id, '!testroom');
       });
       test('storeLatestReceiptState', () async {
         await database.storeLatestReceiptState(
-          '!testroom',
+          RoomId('!testroom'),
           LatestReceiptState(
             global: LatestReceiptStateForTimeline(
               latestOwnReceipt: LatestReceiptStateData(
-                '\$1234',
+                EventId('\$1234'),
                 DateTime.now().millisecondsSinceEpoch,
               ),
               ownPrivate: null,
@@ -137,7 +142,7 @@ void main() {
         );
         final room = await database.getSingleRoom(
           Client('testclient', database: await getMatrixSdkDatabase()),
-          '!testroom',
+          RoomId('!testroom'),
         );
         expect(room?.id, '!testroom');
         expect(room!.receiptState.global.latestOwnReceipt!.eventId, '\$1234');
@@ -161,12 +166,12 @@ void main() {
           'testclient',
           database: await getMatrixSdkDatabase(),
         );
-        await database.setRoomPrevBatch('1234', '!testroom', client);
+        await database.setRoomPrevBatch('1234', RoomId('!testroom'), client);
         final rooms = await database.getRoomList(client);
         expect(rooms.single.prev_batch, '1234');
       });
       test('forgetRoom', () async {
-        await database.forgetRoom('!testroom');
+        await database.forgetRoom(RoomId('!testroom'));
         final rooms = await database.getRoomList(
           Client('testclient', database: await getMatrixSdkDatabase()),
         );
@@ -182,8 +187,8 @@ void main() {
           token: 'token',
           tokenExpiresAt: now,
           refreshToken: 'refresh_token',
-          userId: 'userId',
-          deviceId: 'deviceId',
+          userId: UserId('userId'),
+          deviceId: DeviceId('deviceId'),
           deviceName: 'deviceName',
           prevBatch: 'prevBatch',
           olmAccount: 'olmAccount',
@@ -202,8 +207,8 @@ void main() {
           token: 'token_different',
           tokenExpiresAt: DateTime.now(),
           refreshToken: 'refresh_token',
-          userId: 'userId',
-          deviceId: 'deviceId',
+          userId: UserId('userId'),
+          deviceId: DeviceId('deviceId'),
           deviceName: 'deviceName',
           prevBatch: 'prevBatch',
           olmAccount: 'olmAccount',
@@ -251,7 +256,7 @@ void main() {
       });
       test('storeEventUpdate', () async {
         await database.storeEventUpdate(
-          '!testroom:example.com',
+          RoomId('!testroom:example.com'),
           MatrixEvent.fromJson({
             'type': EventTypes.Message,
             'content': {
@@ -274,7 +279,7 @@ void main() {
         );
       });
       test('storeEventUpdate (state)', () async {
-        const roomid = '!testrooma:example.com';
+        const roomid = RoomId('!testrooma:example.com');
         final client = Client(
           'testclient',
           database: await getMatrixSdkDatabase(),
@@ -387,9 +392,9 @@ void main() {
       });
       test('getEventById', () async {
         final event = await database.getEventById(
-          '\$event:example.com',
+          EventId('\$event:example.com'),
           Room(
-            id: '!testroom:example.com',
+            id: RoomId('!testroom:example.com'),
             client: Client(
               'testclient',
               database: await getMatrixSdkDatabase(),
@@ -400,18 +405,21 @@ void main() {
       });
       test('getEventList', () async {
         final room = Room(
-          id: '!testroom:example.com',
+          id: RoomId('!testroom:example.com'),
           client: Client('testclient', database: await getMatrixSdkDatabase()),
         );
         // A newer event arrives, then the sent event comes down the sync and
         // must move to the front.
-        for (final eventId in ['\$other:example.com', '\$event:example.com']) {
+        for (final eventId in [
+          const EventId('\$other:example.com'),
+          const EventId('\$event:example.com'),
+        ]) {
           await database.storeEventUpdate(
             room.id,
             MatrixEvent(
               type: EventTypes.Message,
               content: {},
-              senderId: '@bob:example.org',
+              senderId: UserId('@bob:example.org'),
               eventId: eventId,
               originServerTs: DateTime.now(),
             ),
@@ -427,9 +435,9 @@ void main() {
       });
       test('getUser', () async {
         final user = await database.getUser(
-          '@bob:example.org',
+          UserId('@bob:example.org'),
           Room(
-            id: '!testroom:example.com',
+            id: RoomId('!testroom:example.com'),
             client: Client(
               'testclient',
               database: await getMatrixSdkDatabase(),
@@ -441,7 +449,7 @@ void main() {
       test('getUsers', () async {
         final users = await database.getUsers(
           Room(
-            id: '!testroom:example.com',
+            id: RoomId('!testroom:example.com'),
             client: Client(
               'testclient',
               database: await getMatrixSdkDatabase(),
@@ -452,13 +460,13 @@ void main() {
       });
       test('removeEvent', () async {
         await database.removeEvent(
-          '\$event:example.com',
-          '!testroom:example.com',
+          EventId('\$event:example.com'),
+          RoomId('!testroom:example.com'),
         );
         final event = await database.getEventById(
-          '\$event:example.com',
+          EventId('\$event:example.com'),
           Room(
-            id: '!testroom:example.com',
+            id: RoomId('!testroom:example.com'),
             client: Client(
               'testclient',
               database: await getMatrixSdkDatabase(),
@@ -473,7 +481,7 @@ void main() {
       });
       test('getInboundGroupSession', () async {
         await database.getInboundGroupSession(
-          '!testroom:example.com',
+          RoomId('!testroom:example.com'),
           'sessionId',
         );
       });
@@ -482,7 +490,7 @@ void main() {
       });
       test('storeInboundGroupSession', () async {
         await database.storeInboundGroupSession(
-          '!testroom:example.com',
+          RoomId('!testroom:example.com'),
           'sessionId',
           'pickle',
           '{"foo":"bar"}',
@@ -492,14 +500,14 @@ void main() {
           '{}',
         );
         final session = await database.getInboundGroupSession(
-          '!testroom:example.com',
+          RoomId('!testroom:example.com'),
           'sessionId',
         );
         expect(jsonDecode(session!.content)['foo'], 'bar');
       });
       test('markInboundGroupSessionAsUploaded', () async {
         await database.markInboundGroupSessionAsUploaded(
-          '!testroom:example.com',
+          RoomId('!testroom:example.com'),
           'sessionId',
         );
       });
@@ -509,14 +517,14 @@ void main() {
       test('updateInboundGroupSessionAllowedAtIndex', () async {
         await database.updateInboundGroupSessionAllowedAtIndex(
           '{}',
-          '!testroom:example.com',
+          RoomId('!testroom:example.com'),
           'sessionId',
         );
       });
       test('updateInboundGroupSessionIndexes', () async {
         await database.updateInboundGroupSessionIndexes(
           '{}',
-          '!testroom:example.com',
+          RoomId('!testroom:example.com'),
           'sessionId',
         );
       });
@@ -533,7 +541,10 @@ void main() {
         expect(cache.content, '{}');
       });
       test('getOlmSessions', () async {
-        final olm = await database.getOlmSessions('identityKey', 'userId');
+        final olm = await database.getOlmSessions(
+          'identityKey',
+          UserId('userId'),
+        );
         expect(olm.isEmpty, true);
       });
       test('getAllOlmSessions', () async {
@@ -567,38 +578,41 @@ void main() {
       test('getOlmSessionsForDevices', () async {
         final olm = await database.getOlmSessionsForDevices([
           'identityKeys',
-        ], 'userId');
+        ], UserId('userId'));
         expect(olm.isEmpty, true);
       });
       test('storeOlmSession', () async {
         await database.storeOlmSession('identityKey', 'sessionId', 'pickle', 0);
-        final olm = await database.getOlmSessions('identityKey', 'userId');
+        final olm = await database.getOlmSessions(
+          'identityKey',
+          UserId('userId'),
+        );
         expect(olm.isNotEmpty, true);
       });
       test('getOutboundGroupSession', () async {
         final session = await database.getOutboundGroupSession(
-          '!testroom:example.com',
-          '@alice:example.com',
+          RoomId('!testroom:example.com'),
+          UserId('@alice:example.com'),
         );
         expect(session, null);
       });
       test('storeOutboundGroupSession', () async {
         await database.storeOutboundGroupSession(
-          '!testroom:example.com',
+          RoomId('!testroom:example.com'),
           'pickle',
           '{}',
           0,
         );
         final session = await database.getOutboundGroupSession(
-          '!testroom:example.com',
-          '@alice:example.com',
+          RoomId('!testroom:example.com'),
+          UserId('@alice:example.com'),
         );
         expect(session?.devices.isEmpty, true);
       });
       test('getLastSentMessageUserDeviceKey', () async {
         final list = await database.getLastSentMessageUserDeviceKey(
-          'userId',
-          'deviceId',
+          UserId('userId'),
+          DeviceId('deviceId'),
         );
         expect(list.isEmpty, true);
       });
@@ -606,7 +620,7 @@ void main() {
         final events = await database.getUnimportantRoomEventStatesForRoom(
           ['events'],
           Room(
-            id: '!mep',
+            id: RoomId('!mep'),
             client: Client(
               'testclient',
               database: await getMatrixSdkDatabase(),
@@ -632,13 +646,13 @@ void main() {
         expect(cache, null);
       });
       test('getStorePresences', () async {
-        const userId = '@alice:example.com';
+        const userId = UserId('@alice:example.com');
         final presence = CachedPresence(
           PresenceType.online,
           100,
           'test message',
           true,
-          '@alice:example.com',
+          UserId('@alice:example.com'),
         );
         await database.storePresence(userId, presence);
         final storedPresence = await database.getPresence(userId);
@@ -647,10 +661,10 @@ void main() {
       test('storeDeviceKeysLists', () async {
         final tmpClient = Client('test', database: database);
         await database.storeDeviceKeysList(
-          DeviceKeysList('@alice:example.com', tmpClient),
+          DeviceKeysList(UserId('@alice:example.com'), tmpClient),
         );
         final keys = await database.getDeviceKeysList(
-          '@alice:example.com',
+          UserId('@alice:example.com'),
           tmpClient,
         );
         expect(keys?.userId, '@alice:example.com');
@@ -659,11 +673,13 @@ void main() {
         expect(keys?.deviceKeys, {});
       });
       test('storeUserProfile', () async {
-        final profile1 = await database.getUserProfile('@alice:example.com');
+        final profile1 = await database.getUserProfile(
+          UserId('@alice:example.com'),
+        );
         expect(profile1, null);
 
         await database.storeUserProfile(
-          '@alice:example.com',
+          UserId('@alice:example.com'),
           CachedProfileInformation.fromProfile(
             ProfileInformation(
               avatarUrl: Uri.parse('mxc://test'),
@@ -673,12 +689,16 @@ void main() {
             updated: DateTime.now(),
           ),
         );
-        final profile2 = await database.getUserProfile('@alice:example.com');
+        final profile2 = await database.getUserProfile(
+          UserId('@alice:example.com'),
+        );
         expect(profile2?.displayname, 'Alice M');
         expect(profile2?.outdated, false);
-        await database.markUserProfileAsOutdated('@alice:example.com');
+        await database.markUserProfileAsOutdated(UserId('@alice:example.com'));
 
-        final profile3 = await database.getUserProfile('@alice:example.com');
+        final profile3 = await database.getUserProfile(
+          UserId('@alice:example.com'),
+        );
         expect(profile3?.displayname, 'Alice M');
         expect(profile3?.outdated, true);
       });
@@ -746,7 +766,7 @@ void main() {
           'v': '11',
         }, conflictAlgorithm: .replace);
 
-        const userId = '@alice:example.com';
+        const userId = UserId('@alice:example.com');
         const deviceId = 'deviceId';
         const publicKey = 'publicKey';
 

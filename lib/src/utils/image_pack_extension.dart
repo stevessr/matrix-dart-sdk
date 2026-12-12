@@ -100,7 +100,7 @@ extension ImagePackRoomExtension on Room {
       if (rooms == null) return;
 
       for (final roomEntry in rooms.entries) {
-        final packRoom = client.getRoomById(roomEntry.key);
+        final packRoom = client.getRoomById(RoomId(roomEntry.key));
         final referencedStateKeys = roomEntry.value;
         if (packRoom == null || referencedStateKeys is! Map<String, Object?>) {
           continue;
@@ -153,7 +153,7 @@ extension ImagePackRoomExtension on Room {
         Room? canonicalParent;
         for (final entry in parents.entries) {
           if (entry.value.content.tryGet<bool>('canonical') != true) continue;
-          final candidate = client.getRoomById(entry.key);
+          final candidate = client.getRoomById(RoomId(entry.key));
           if (candidate == null ||
               candidate.membership != Membership.join ||
               !candidate.isSpace ||

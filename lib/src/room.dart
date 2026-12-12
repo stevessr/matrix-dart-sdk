@@ -15,7 +15,6 @@ import 'package:mime/mime.dart';
 import '../matrix.dart';
 import 'utils/cached_stream_controller.dart';
 import 'utils/file_send_request_credentials.dart';
-import 'utils/markdown.dart';
 import 'utils/marked_unread.dart';
 import 'utils/space_child.dart';
 
@@ -32,21 +31,36 @@ const String fileSendingStatusKey =
 /// Represents a Matrix room.
 class Room {
   /// The opaque Matrix room ID. Room version 12+ IDs are domainless.
-  final String id;
+  final RoomId id;
 
   /// Membership status of the user for this room.
-  Membership membership;
+  Membership get membership => _membership;
+  @internal
+  set membership(Membership value) => _membership = value;
+  Membership _membership;
 
   /// The count of unread notifications.
-  int notificationCount;
+  int get notificationCount => _notificationCount;
+  @internal
+  set notificationCount(int value) => _notificationCount = value;
+  int _notificationCount;
 
   /// The count of highlighted notifications.
-  int highlightCount;
+  int get highlightCount => _highlightCount;
+  @internal
+  set highlightCount(int value) => _highlightCount = value;
+  int _highlightCount;
 
   /// A token that can be supplied to the from parameter of the rooms/{roomId}/messages endpoint.
-  String? prev_batch;
+  String? get prev_batch => _prevBatch;
+  @internal
+  set prev_batch(String? value) => _prevBatch = value;
+  String? _prevBatch;
 
-  RoomSummary summary;
+  RoomSummary get summary => _summary;
+  @internal
+  set summary(RoomSummary value) => _summary = value;
+  RoomSummary _summary;
 
   /// The room states are a key value store of the key (`type`,`state_key`) => State(event).
   /// In a lot of cases the `state_key` might be an empty string. Read-only, use
@@ -103,7 +117,10 @@ class Room {
   }
 
   /// Flag if the room is partial, meaning not all state events have been loaded yet
-  bool partial = true;
+  bool get partial => _partial;
+  @visibleForTesting
+  set partial(bool value) => _partial = value;
+  bool _partial = true;
 
   /// Post-loads the room.
   /// This load all the missing state events for the room from the database
@@ -124,7 +141,7 @@ class Room {
 
     await loadThreadsFromServer();
 
-    partial = false;
+    _partial = false;
   }
 
   Map<String, Thread> threads = <String, Thread>{};
@@ -213,6 +230,7 @@ class Room {
 
   /// Adds the [state] to this room and overwrites a state with the same
   /// typeKey/stateKey key pair if there is one.
+  @internal
   void setState(StrippedStateEvent state, {bool notifyRoomState = true}) {
     // Ignore other non-state events
     final stateKey = state.stateKey;
@@ -269,8 +287,9 @@ class Room {
   }
 
   /// ID of the fully read marker event.
-  String get fullyRead =>
-      roomAccountData['m.fully_read']?.content.tryGet<String>('event_id') ?? '';
+  EventId get fullyRead => EventId(
+    roomAccountData['m.fully_read']?.content.tryGet<String>('event_id') ?? '',
+  );
 
   /// If something changes, this callback will be triggered. Will return the
   /// room id.
@@ -290,9 +309,11 @@ class Room {
 
   /// The pinned events for this room. If there are none this returns an empty
   /// list.
-  List<String> get pinnedEventIds {
+  List<EventId> get pinnedEventIds {
     final pinned = getState(EventTypes.RoomPinnedEvents)?.content['pinned'];
-    return pinned is Iterable ? pinned.map((e) => e.toString()).toList() : [];
+    return pinned is Iterable
+        ? pinned.map((e) => EventId(e.toString())).toList()
+        : [];
   }
 
   /// Returns the heroes as `User` objects.
@@ -317,11 +338,13 @@ class Room {
     if (heroes == null) return [];
 
     return await Future.wait(
-      heroes.map(
-        (hero) async =>
-            (await requestUser(hero, ignoreErrors: true)) ??
-            User(hero, room: this),
-      ),
+      heroes
+          .map(UserId.new)
+          .map(
+            (hero) async =>
+                (await requestUser(hero, ignoreErrors: true)) ??
+                User(hero, room: this),
+          ),
     );
   }
 
@@ -338,9 +361,9 @@ class Room {
   ]) {
     if (name.isNotEmpty) return name;
 
-    final canonicalAlias = this.canonicalAlias.localpart;
-    if (canonicalAlias != null && canonicalAlias.isNotEmpty) {
-      return canonicalAlias;
+    final canonicalAlias = this.canonicalAlias;
+    if (canonicalAlias.isValid && canonicalAlias.localpart.isNotEmpty) {
+      return canonicalAlias.localpart;
     }
 
     final directChatMatrixID = this.directChatMatrixID;
@@ -356,7 +379,7 @@ class Room {
           )
           .map(
             (hero) => unsafeGetUserFromMemoryOrFallback(
-              hero,
+              UserId(hero),
             ).calcDisplayname(i18n: i18n),
           )
           .join(', ');
@@ -418,14 +441,14 @@ class Room {
   }
 
   /// The address in the format: #roomname:homeserver.org.
-  String get canonicalAlias {
+  RoomAlias get canonicalAlias {
     final alias = getState(EventTypes.RoomCanonicalAlias)?.content['alias'];
-    return (alias is String) ? alias : '';
+    return RoomAlias(alias is String ? alias : '');
   }
 
   /// Sets the canonical alias. If the [canonicalAlias] is not yet an alias of
   /// this room, it will create one.
-  Future<void> setCanonicalAlias(String canonicalAlias) async {
+  Future<void> setCanonicalAlias(RoomAlias canonicalAlias) async {
     final aliases = await client.getLocalAliases(id);
     if (!aliases.contains(canonicalAlias)) {
       await client.setRoomAlias(canonicalAlias, id);
@@ -435,11 +458,11 @@ class Room {
     });
   }
 
-  String? _cachedDirectChatMatrixId;
+  UserId? _cachedDirectChatMatrixId;
 
   /// If this room is a direct chat, this is the matrix ID of the user.
   /// Returns null otherwise.
-  String? get directChatMatrixID {
+  UserId? get directChatMatrixID {
     // Calculating the directChatMatrixId can be expensive. We cache it and
     // validate the cache instead every time.
     final cache = _cachedDirectChatMatrixId;
@@ -463,7 +486,7 @@ class Room {
         .firstWhereOrNull((e) => e.value.contains(id))
         ?.key;
     if (mxId?.isValidMatrixIdStrict() == true) {
-      return _cachedDirectChatMatrixId = mxId;
+      return _cachedDirectChatMatrixId = UserId(mxId!);
     }
     return _cachedDirectChatMatrixId = null;
   }
@@ -479,7 +502,10 @@ class Room {
   /// `isDirect: true` when creating the room.
   bool get isDirectChat => directChatMatrixID != null;
 
-  Event? lastEvent;
+  Event? get lastEvent => _lastEvent;
+  @internal
+  set lastEvent(Event? value) => _lastEvent = value;
+  Event? _lastEvent;
 
   /// Fetches the most recent event in the timeline from the server to have
   /// a valid preview after receiving a limited timeline from the sync. Will
@@ -548,6 +574,7 @@ class Room {
     return event;
   }
 
+  @internal
   void setEphemeral(BasicEvent ephemeral) {
     ephemerals[ephemeral.type] = ephemeral;
     if (ephemeral.type == 'm.typing') {
@@ -563,7 +590,7 @@ class Room {
     final typingMxid = ephemerals['m.typing']?.content['user_ids'];
     return (typingMxid is List)
         ? typingMxid
-              .cast<String>()
+              .cast<UserId>()
               .map(unsafeGetUserFromMemoryOrFallback)
               .toList()
         : [];
@@ -574,18 +601,23 @@ class Room {
 
   Room({
     required this.id,
-    this.membership = Membership.join,
-    this.notificationCount = 0,
-    this.highlightCount = 0,
-    this.prev_batch,
+    Membership membership = Membership.join,
+    int notificationCount = 0,
+    int highlightCount = 0,
+    String? prev_batch,
     required this.client,
     Map<String, BasicEvent>? roomAccountData,
     RoomSummary? summary,
-    this.lastEvent,
+    Event? lastEvent,
     LatestReceiptState? receiptState,
-  }) : roomAccountData = roomAccountData ?? <String, BasicEvent>{},
-       summary = summary ?? RoomSummary.fromJson({}),
-       receiptState = receiptState ?? LatestReceiptState.empty();
+  }) : _membership = membership,
+       _notificationCount = notificationCount,
+       _highlightCount = highlightCount,
+       _prevBatch = prev_batch,
+       _lastEvent = lastEvent,
+       roomAccountData = roomAccountData ?? <String, BasicEvent>{},
+       _summary = summary ?? RoomSummary.fromJson({}),
+       _receiptState = receiptState ?? LatestReceiptState.empty();
 
   /// The default count of how much events should be requested when requesting the
   /// history of this room.
@@ -625,7 +657,7 @@ class Room {
 
   /// Call the Matrix API to change the name of this room. Returns the event ID of the
   /// new m.room.name event.
-  Future<String> setName(String newName) => client.setRoomStateWithKey(
+  Future<EventId> setName(String newName) => client.setRoomStateWithKey(
     id,
     EventTypes.RoomName,
     '',
@@ -633,7 +665,7 @@ class Room {
   );
 
   /// Call the Matrix API to change the topic of this room.
-  Future<String> setDescription(String newName) => client.setRoomStateWithKey(
+  Future<EventId> setDescription(String newName) => client.setRoomStateWithKey(
     id,
     EventTypes.RoomTopic,
     '',
@@ -712,7 +744,10 @@ class Room {
     return readAtMilliseconds < lastEvent.originServerTs.millisecondsSinceEpoch;
   }
 
-  LatestReceiptState receiptState;
+  LatestReceiptState get receiptState => _receiptState;
+  @internal
+  set receiptState(LatestReceiptState value) => _receiptState = value;
+  LatestReceiptState _receiptState;
 
   /// Returns true if this room is unread. To check if there are new messages
   /// in muted rooms, use [hasNewMessages].
@@ -781,7 +816,7 @@ class Room {
       : removeTag(TagType.lowPriority);
 
   /// Call the Matrix API to change the pinned events of this room.
-  Future<String> setPinnedEvents(List<String> pinnedEventIds) =>
+  Future<EventId> setPinnedEvents(List<EventId> pinnedEventIds) =>
       client.setRoomStateWithKey(id, EventTypes.RoomPinnedEvents, '', {
         'pinned': pinnedEventIds,
       });
@@ -797,12 +832,12 @@ class Room {
     String message, {
     String? txid,
     Event? inReplyTo,
-    String? editEventId,
+    EventId? editEventId,
     bool parseMarkdown = true,
     bool parseCommands = true,
     String msgtype = MessageTypes.Text,
-    String? threadRootEventId,
-    String? threadLastEventId,
+    EventId? threadRootEventId,
+    EventId? threadLastEventId,
     StringBuffer? commandStdout,
     bool addMentions = true,
     bool replyMention = false,
@@ -971,7 +1006,7 @@ class Room {
 
   /// Sends a reaction to an event with an [eventId] and the content [key] into a room.
   /// Returns the event ID generated by the server for this reaction.
-  Future<String?> sendReaction(String eventId, String key, {String? txid}) {
+  Future<EventId?> sendReaction(EventId eventId, String key, {String? txid}) {
     return sendEvent(
       {
         'm.relates_to': {
@@ -987,7 +1022,7 @@ class Room {
 
   /// Sends the location with description [body] and geo URI [geoUri] into a room.
   /// Returns the event ID generated by the server for this message.
-  Future<String?> sendLocation(
+  Future<EventId?> sendLocation(
     String body,
     String geoUri, {
     String? txid,
@@ -1017,16 +1052,16 @@ class Room {
   /// Set [shrinkImageMaxDimension] to for example `1600` if you want to shrink
   /// your image before sending. This is ignored if the File is not a
   /// [MatrixImageFile].
-  Future<String?> sendFileEvent(
+  Future<EventId?> sendFileEvent(
     MatrixFile file, {
     String? txid,
     Event? inReplyTo,
-    String? editEventId,
+    EventId? editEventId,
     int? shrinkImageMaxDimension,
     MatrixImageFile? thumbnail,
     Map<String, dynamic>? extraContent,
-    String? threadRootEventId,
-    String? threadLastEventId,
+    EventId? threadRootEventId,
+    EventId? threadLastEventId,
 
     /// Displays an event in the timeline with the transaction ID as the event
     /// ID and a status of SENDING, SENT or ERROR until it gets replaced by
@@ -1065,7 +1100,7 @@ class Room {
                     ...?extraContent,
                   },
                   type: EventTypes.Message,
-                  eventId: txid,
+                  eventId: EventId(txid),
                   senderId: client.userID!,
                   originServerTs: DateTime.now(),
                   unsigned: {
@@ -1395,7 +1430,7 @@ class Room {
     return EncryptionHealthState.allVerified;
   }
 
-  Future<String?> _sendContent(
+  Future<EventId?> _sendContent(
     String type,
     Map<String, dynamic> content, {
     String? txid,
@@ -1425,14 +1460,14 @@ class Room {
   /// Sends an event to this room with this json as a content. Returns the
   /// event ID generated from the server.
   /// It uses list of completer to make sure events are sending in a row.
-  Future<String?> sendEvent(
+  Future<EventId?> sendEvent(
     Map<String, dynamic> content, {
     String type = EventTypes.Message,
     String? txid,
     Event? inReplyTo,
-    String? editEventId,
-    String? threadRootEventId,
-    String? threadLastEventId,
+    EventId? editEventId,
+    EventId? threadRootEventId,
+    EventId? threadLastEventId,
 
     /// Displays an event in the timeline with the transaction ID as the event
     /// ID and a status of SENDING, SENT or ERROR until it gets replaced by
@@ -1493,7 +1528,7 @@ class Room {
                 MatrixEvent(
                   content: content,
                   type: type,
-                  eventId: messageID,
+                  eventId: EventId(messageID),
                   senderId: client.userID!,
                   originServerTs: sentDate,
                   unsigned: {
@@ -1519,7 +1554,7 @@ class Room {
 
     final timeoutDate = DateTime.now().add(client.sendTimelineEventTimeout);
     // Send the text and on success, store and display a *sent* event.
-    String? res;
+    EventId? res;
 
     while (res == null) {
       try {
@@ -1674,13 +1709,13 @@ class Room {
   }
 
   /// Call the Matrix API to kick a user from this room.
-  Future<void> kick(String userID) => client.kick(id, userID);
+  Future<void> kick(UserId userID) => client.kick(id, userID);
 
   /// Call the Matrix API to ban a user from this room.
-  Future<void> ban(String userID) => client.ban(id, userID);
+  Future<void> ban(UserId userID) => client.ban(id, userID);
 
   /// Call the Matrix API to unban a banned user from this room.
-  Future<void> unban(String userID) => client.unban(id, userID);
+  Future<void> unban(UserId userID) => client.unban(id, userID);
 
   /// Set the power level of the user with the [userID] to the value [power].
   /// Returns the event ID of the new state event. If there is no known
@@ -1689,7 +1724,7 @@ class Room {
   /// the changes are actually applied. Especially if you want to set multiple
   /// power levels at once, you need to await each change in the sync, to not
   /// override those.
-  Future<String> setPower(String userId, int power) async {
+  Future<EventId> setPower(UserId userId, int power) async {
     final powerLevelMapCopy =
         getState(EventTypes.RoomPowerLevels)?.content.copy() ?? {};
 
@@ -1714,9 +1749,28 @@ class Room {
     );
   }
 
+  /// Update our room profile and show the local echo until the next sync.
+  Future<void> setOwnMemberContent(Map<String, Object?> content) async {
+    final userId = client.userID!;
+    await client.setRoomStateWithKey(
+      id,
+      EventTypes.RoomMember,
+      userId,
+      content,
+    );
+    setState(
+      StrippedStateEvent(
+        type: EventTypes.RoomMember,
+        senderId: userId,
+        stateKey: userId,
+        content: content,
+      ),
+    );
+  }
+
   /// Call the Matrix API to invite a user to this room.
   Future<void> invite(
-    String userID, {
+    UserId userID, {
     String? reason,
 
     /// Set to true to wait for the invite to appear in sync. Useful to be
@@ -1838,7 +1892,7 @@ class Room {
   }
 
   /// Sets this room as a direct chat for this user if not already.
-  Future<void> addToDirectChat(String userID) async {
+  Future<void> addToDirectChat(UserId userID) async {
     final dmRooms = List<String>.from(client.directChats[userID] ?? []);
     if (dmRooms.contains(id)) {
       Logs().d('Already a direct chat.');
@@ -1876,7 +1930,7 @@ class Room {
 
   /// Get the user fully read marker
   @Deprecated('Use fullyRead marker')
-  String? get userFullyReadMarker => fullyRead;
+  EventId? get userFullyReadMarker => fullyRead;
 
   bool get isFederated =>
       getState(EventTypes.RoomCreate)?.content.tryGet<bool>('m.federate') ??
@@ -1887,7 +1941,7 @@ class Room {
   /// If you set `public` to false, only a private receipt will be sent. A private receipt is always sent if `mRead` is set. If no value is provided, the default from the `client` is used.
   /// You can leave out the `eventId`, which will not update the read marker but just send receipts, but there are few cases where that makes sense.
   Future<void> setReadMarker(
-    String? eventId, {
+    EventId? eventId, {
     String? mRead,
     bool? public,
   }) async {
@@ -1901,7 +1955,7 @@ class Room {
     return;
   }
 
-  Future<TimelineChunk?> getEventContext(String eventId) async {
+  Future<TimelineChunk?> getEventContext(EventId eventId) async {
     final resp = await client.getEventContext(
       id,
       eventId,
@@ -1940,7 +1994,7 @@ class Room {
     'Use setReadMarker with mRead set instead. That allows for more control and there are few cases to not send a marker at the same time.',
   )
   Future<void> postReceipt(
-    String eventId, {
+    EventId eventId, {
     ReceiptType type = ReceiptType.mRead,
   }) async {
     await client.postReceipt(id, ReceiptType.mRead, eventId);
@@ -1949,6 +2003,12 @@ class Room {
 
   /// Is the room archived
   bool get isArchived => membership == Membership.leave;
+
+  WeakReference<RoomTimeline>? _liveTimeline;
+
+  /// The most recently loaded live timeline, if still in use. A room should
+  /// not keep a discarded timeline and its UI callbacks alive.
+  RoomTimeline? get timeline => _liveTimeline?.target;
 
   /// Creates a timeline from the store. Returns a [Timeline] object. If you
   /// just want to update the whole timeline on every change, use the [onUpdate]
@@ -1962,7 +2022,7 @@ class Room {
     void Function(int insertID)? onInsert,
     void Function()? onNewEvent,
     void Function()? onUpdate,
-    String? eventContextId,
+    EventId? eventContextId,
     int? limit = Room.defaultHistoryCount,
   }) async {
     await postLoad();
@@ -2047,19 +2107,10 @@ class Room {
       chunk.events.forEach(timeline.addAggregatedEvent);
     }
 
-    // Fetch poll responses for fragmented timelines after decryption so
-    // encrypted poll start events are visible as poll events.
-    if (eventContextId != null) {
-      await Future.wait(
-        chunk.events
-            .where((event) => PollEventContent.isPollStartType(event.type))
-            .map(
-              (event) => timeline.fetchAggregatedEvents(
-                event.eventId,
-                RelationshipTypes.reference,
-              ),
-            ),
-      );
+    if (timeline.isFragmentedTimeline) {
+      await timeline.fetchMissingRelations(chunk.events);
+    } else if (!isArchived && eventContextId == null) {
+      _liveTimeline = WeakReference(timeline);
     }
 
     return timeline;
@@ -2181,14 +2232,14 @@ class Room {
   @Deprecated(
     'The method was renamed unsafeGetUserFromMemoryOrFallback. Please prefer requestParticipants.',
   )
-  User getUserByMXIDSync(String mxID) {
+  User getUserByMXIDSync(UserId mxID) {
     return unsafeGetUserFromMemoryOrFallback(mxID);
   }
 
   /// Returns the [User] object for the given [mxID] or return
   /// a fallback [User] and start a request to get the user
   /// from the homeserver.
-  User unsafeGetUserFromMemoryOrFallback(String mxID) {
+  User unsafeGetUserFromMemoryOrFallback(UserId mxID) {
     final user = getState(EventTypes.RoomMember, mxID);
     if (user != null) {
       return user.asUser(this);
@@ -2203,7 +2254,7 @@ class Room {
 
   // Internal helper to implement requestUser
   Future<User?> _requestSingleParticipantViaState(
-    String mxID, {
+    UserId mxID, {
     required bool ignoreErrors,
   }) async {
     try {
@@ -2252,7 +2303,7 @@ class Room {
 
   // Internal helper to implement requestUser
   Future<User?> _requestUser(
-    String mxID, {
+    UserId mxID, {
     required bool ignoreErrors,
     required bool requestState,
     required bool requestProfile,
@@ -2336,7 +2387,7 @@ class Room {
   }
 
   final Map<
-    ({String mxID, bool ignoreErrors, bool requestState, bool requestProfile}),
+    ({UserId mxID, bool ignoreErrors, bool requestState, bool requestProfile}),
     AsyncCache<User?>
   >
   _inflightUserRequests = {};
@@ -2347,7 +2398,7 @@ class Room {
   /// If that fails, it falls back to requesting the global profile if
   /// [requestProfile] is true.
   Future<User?> requestUser(
-    String mxID, {
+    UserId mxID, {
     bool ignoreErrors = false,
     bool requestState = true,
     bool? requestProfile,
@@ -2384,7 +2435,7 @@ class Room {
 
   /// Searches for the event in the local cache and then on the server if not
   /// found. Returns null if not found anywhere.
-  Future<Event?> getEventById(String eventID) async {
+  Future<Event?> getEventById(EventId eventID) async {
     try {
       final dbEvent = await client.database.getEventById(eventID, this);
       if (dbEvent != null) {
@@ -2409,15 +2460,15 @@ class Room {
 
   /// Returns the creator's user ID of the room by fetching the sender of the
   /// `m.room.create` event.
-  Set<String> get creatorUserIds {
+  Set<UserId> get creatorUserIds {
     final creationEvent = getState(EventTypes.RoomCreate);
     if (creationEvent == null) return {};
 
-    final creators = <String>{creationEvent.senderId};
+    final creators = <UserId>{creationEvent.senderId};
     final parsedRoomVersion = int.tryParse(roomVersion ?? '');
     if (parsedRoomVersion != null && parsedRoomVersion >= 12) {
       creators.addAll(
-        creationEvent.content.tryGetList<String>('additional_creators') ?? [],
+        creationEvent.content.tryGetList<UserId>('additional_creators') ?? [],
       );
     }
     return creators;
@@ -2431,7 +2482,7 @@ class Room {
   /// level of 100, and all other users have a power level of 0.
   /// For room version 12 and above the room creator always has maximum
   /// power level.
-  PowerLevel getPowerLevelByUserId(String userId) {
+  PowerLevel getPowerLevelByUserId(UserId userId) {
     // Room creator has maximum power level:
     if (creatorUserIds.contains(userId) &&
         !((int.tryParse(roomVersion ?? '') ?? 0) < 12)) {
@@ -2466,7 +2517,7 @@ class Room {
   }
 
   /// Returns the power levels from all users for this room or null if not given.
-  @Deprecated('Use `getPowerLevelByUserId(String userId)` instead')
+  @Deprecated('Use `getPowerLevelByUserId(UserId userId)` instead')
   Map<String, int>? get powerLevels {
     final powerLevelState = getState(
       EventTypes.RoomPowerLevels,
@@ -2476,7 +2527,7 @@ class Room {
 
   /// Uploads a new avatar for this room. Returns the event ID of the new
   /// m.room.avatar event. Insert null to remove the current avatar.
-  Future<String> setAvatar(MatrixFile? file) async {
+  Future<EventId> setAvatar(MatrixFile? file) async {
     final uploadResp = file == null
         ? null
         : await client.uploadContent(file.bytes, filename: file.name);
@@ -2633,7 +2684,7 @@ class Room {
   }
 
   /// The power level requirements for specific notification types.
-  bool canSendNotification(String userid, {String notificationType = 'room'}) {
+  bool canSendNotification(UserId userid, {String notificationType = 'room'}) {
     final userLevel = getPowerLevelByUserId(userid);
     final notificationLevel = PowerLevel(
       getState(EventTypes.RoomPowerLevels)?.content
@@ -2736,8 +2787,8 @@ class Room {
   }
 
   /// Redacts this event. Throws `ErrorResponse` on error.
-  Future<String?> redactEvent(
-    String eventId, {
+  Future<EventId?> redactEvent(
+    EventId eventId, {
     String? reason,
     String? txid,
 
@@ -2765,12 +2816,13 @@ class Room {
     final versions = await client.getVersions();
     if (versions.unstableFeatures?['org.matrix.msc3912'] == true) {
       return await client.redactEventWithRelTypes(
-        id,
-        eventId,
-        messageID,
-        reason: reason,
-        withRelTypes: ['m.replace'],
-      );
+            id,
+            eventId,
+            messageID,
+            reason: reason,
+            withRelTypes: ['m.replace'],
+          )
+          as EventId?;
     }
 
     final edits = await client.getRelatingEventsWithRelType(
@@ -3023,9 +3075,12 @@ class Room {
       'order': ?order,
       'suggested': ?suggested,
     });
-    await client.setRoomStateWithKey(roomId, EventTypes.SpaceParent, id, {
-      'via': via,
-    });
+    await client.setRoomStateWithKey(
+      RoomId(roomId),
+      EventTypes.SpaceParent,
+      id,
+      {'via': via},
+    );
     return;
   }
 
@@ -3085,7 +3140,7 @@ class Room {
 
   /// Remove a child from this space by removing the space child and optionally
   /// space parent state events.
-  Future<void> removeSpaceChild(String roomId) async {
+  Future<void> removeSpaceChild(RoomId roomId) async {
     if (!isSpace) throw Exception('Room is not a space!');
 
     await client.setRoomStateWithKey(id, EventTypes.SpaceChild, roomId, {});

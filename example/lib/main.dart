@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:matrix/matrix.dart';
 import 'package:path/path.dart' as p;
@@ -166,11 +166,11 @@ class RoomListPage extends StatelessWidget {
     if (input == null || input.isEmpty) return;
 
     try {
-      final String roomId;
+      final RoomId roomId;
       if (input.startsWith('@')) {
-        roomId = await client.startDirectChat(input);
+        roomId = await client.startDirectChat(UserId(input));
       } else if (input.startsWith('#') || input.startsWith('!')) {
-        roomId = await client.joinRoom(input);
+        roomId = RoomId(await client.joinRoom(input));
       } else {
         roomId = await client.createGroupChat(groupName: input);
       }

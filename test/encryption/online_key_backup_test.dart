@@ -5,7 +5,6 @@
 import 'dart:convert';
 
 import 'package:matrix/matrix.dart';
-import 'package:matrix/src/models/timeline_chunk.dart';
 import 'package:test/test.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
@@ -17,7 +16,7 @@ void main() {
 
     late Client client;
 
-    const roomId = '!726s6s6q:example.com';
+    const roomId = RoomId('!726s6s6q:example.com');
     const sessionId = 'ciM/JWTPrmiWPPZNkRLDPQYf9AW/I46bxyLSr+Bx5oU';
     const senderKey = 'JBG7ZaPn54OBC7TuIEiylW3BZ+7WcGQhFBPB9pogbAg';
 
@@ -190,7 +189,7 @@ void main() {
 
     test('Load all Room Keys', () async {
       final keyManager = client.encryption!.keyManager;
-      const roomId = '!getroomkeys726s6s6q:example.com';
+      const roomId = RoomId('!getroomkeys726s6s6q:example.com');
       const sessionId = 'ciM/JWTPrmiWPPZNkRLDPQYf9AW/I46bxyLSr+Bx5oU';
       expect(keyManager.getInboundGroupSession(roomId, sessionId), null);
       await client.encryption!.keyManager.loadAllKeysFromRoom(roomId);
@@ -202,7 +201,7 @@ void main() {
 
     test('Load all Keys', () async {
       final keyManager = client.encryption!.keyManager;
-      const roomId = '!getallkeys726s6s6q:example.com';
+      const roomId = RoomId('!getallkeys726s6s6q:example.com');
       const sessionId = 'ciM/JWTPrmiWPPZNkRLDPQYf9AW/I46bxyLSr+Bx5oU';
       expect(keyManager.getInboundGroupSession(roomId, sessionId), null);
       await client.encryption!.keyManager.loadAllKeys();
@@ -217,7 +216,7 @@ void main() {
       final inbound = vod.InboundGroupSession(session.sessionKey);
 
       final senderKey = client.identityKey;
-      const roomId = '!someroom:example.org';
+      const roomId = RoomId('!someroom:example.org');
       final sessionId = inbound.sessionId;
       // set a payload...
       final sessionPayload = <String, dynamic>{
@@ -243,13 +242,17 @@ void main() {
       await FakeMatrixApi.firstWhereValue(
         '/client/v3/room_keys/keys?version=5',
       );
-      final payload = FakeMatrixApi
+      // A background upload from the initial sync can arrive first.
+      final onlineKeys = FakeMatrixApi
           .calledEndpoints['/client/v3/room_keys/keys?version=5']!
-          .first;
+          .map((payload) => RoomKeys.fromJson(json.decode(payload)))
+          .singleWhere(
+            (keys) =>
+                keys.rooms[roomId]?.sessions.containsKey(sessionId) == true,
+          );
       dbSessions = await client.database.getInboundGroupSessionsToUpload();
       expect(dbSessions.isEmpty, true);
 
-      final onlineKeys = RoomKeys.fromJson(json.decode(payload));
       client.encryption!.keyManager.clearInboundGroupSessions();
       var ret = client.encryption!.keyManager.getInboundGroupSession(
         roomId,
@@ -267,7 +270,7 @@ void main() {
     test(
       'searchEvents, Timeline.export and archived timeline history decrypt events whose session is only in online key backup',
       () async {
-        const backupRoomId = '!searchBackupOnly:example.com';
+        const backupRoomId = RoomId('!searchBackupOnly:example.com');
         const searchBody = 'a needle in the encrypted haystack';
         const timelineBody = 'from the timeline';
         const databaseBody = 'from the database';
@@ -281,7 +284,7 @@ void main() {
         // which is wrong once a message has been encrypted.
         void putInOnlineBackup(
           vod.GroupSession session, {
-          String roomId = backupRoomId,
+          RoomId roomId = backupRoomId,
         }) {
           final inbound = vod.InboundGroupSession(session.sessionKey);
           final encryptor = vod.PkEncryption.fromPublicKey(
@@ -317,7 +320,7 @@ void main() {
 
         Event encryptedEvent(
           vod.GroupSession session, {
-          required String eventId,
+          required EventId eventId,
           required String body,
         }) => Event(
           eventId: eventId,
@@ -334,7 +337,7 @@ void main() {
             ),
             'device_id': client.deviceID,
           },
-          senderId: '@alice:example.com',
+          senderId: UserId('@alice:example.com'),
           originServerTs: DateTime.now(),
           room: room,
         );
@@ -359,7 +362,7 @@ void main() {
         // 3. Room history returns one message encrypted with it.
         final searchEvent = encryptedEvent(
           searchSession,
-          eventId: '\$search',
+          eventId: EventId('\$search'),
           body: searchBody,
         );
         mockRoomHistory(searchEvent);
@@ -385,12 +388,12 @@ void main() {
         //    Export skips one stored row per event already on the timeline.
         final timelineEvent = encryptedEvent(
           exportSession,
-          eventId: '\$timeline',
+          eventId: EventId('\$timeline'),
           body: timelineBody,
         );
         final databaseEvent = encryptedEvent(
           exportSession,
-          eventId: '\$database',
+          eventId: EventId('\$database'),
           body: databaseBody,
         );
         for (final event in [timelineEvent, databaseEvent]) {
@@ -417,14 +420,14 @@ void main() {
 
         // 9. An archived room isn't in client.rooms, so the listing and later
         //    history both wait for the key backup.
-        const archiveRoomId = '!archiveBackupOnly:example.com';
+        const archiveRoomId = RoomId('!archiveBackupOnly:example.com');
         const archiveBody = 'from the archive';
         const archiveHistoryBody = 'from the archive history';
         final archiveSession = vod.GroupSession();
         putInOnlineBackup(archiveSession, roomId: archiveRoomId);
         final archiveEvent = encryptedEvent(
           archiveSession,
-          eventId: '\$archive',
+          eventId: EventId('\$archive'),
           body: archiveBody,
         );
         // A session whose backup lookup keeps failing is only requested once,
@@ -446,7 +449,7 @@ void main() {
           for (var i = 0; i < 3; i++)
             encryptedEvent(
               rateLimitedSession,
-              eventId: '\$rateLimited$i',
+              eventId: EventId('\$rateLimited$i'),
               body: 'rate limited $i',
             ).toJson(),
         ];
@@ -492,7 +495,7 @@ void main() {
         putInOnlineBackup(archiveHistorySession, roomId: archiveRoomId);
         final archiveHistoryEvent = encryptedEvent(
           archiveHistorySession,
-          eventId: '\$archiveHistory',
+          eventId: EventId('\$archiveHistory'),
           body: archiveHistoryBody,
         );
         FakeMatrixApi

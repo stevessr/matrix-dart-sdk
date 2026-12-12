@@ -22,7 +22,7 @@ import 'fake_client.dart';
 /// A fake remote user with a real vodozemac account so that we can *actually
 /// decrypt* what the client under test sends to it.
 class FakeRemoteUser {
-  final String userId;
+  final UserId userId;
   final String deviceId;
   final vod.Account account;
 
@@ -155,13 +155,13 @@ void main() {
       };
     }
 
-    MatrixEvent memberEvent(String userId, String membership, int ts) =>
+    MatrixEvent memberEvent(UserId userId, String membership, int ts) =>
         MatrixEvent(
           type: 'm.room.member',
           content: {'membership': membership},
           senderId: userId,
           stateKey: userId,
-          eventId: '\$member_${userId.hashCode}_$ts',
+          eventId: EventId('\$member_${userId.hashCode}_$ts'),
           originServerTs: DateTime.fromMillisecondsSinceEpoch(ts),
         );
 
@@ -182,7 +182,7 @@ void main() {
             content: {'creator': client.userID},
             senderId: client.userID!,
             stateKey: '',
-            eventId: '\$create_1',
+            eventId: EventId('\$create_1'),
             originServerTs: DateTime.fromMillisecondsSinceEpoch(100),
           ),
           memberEvent(client.userID!, 'join', 101),
@@ -191,7 +191,7 @@ void main() {
             content: {},
             senderId: client.userID!,
             stateKey: '',
-            eventId: '\$pl_1',
+            eventId: EventId('\$pl_1'),
             originServerTs: DateTime.fromMillisecondsSinceEpoch(102),
           ),
           MatrixEvent(
@@ -199,7 +199,7 @@ void main() {
             content: {'algorithm': AlgorithmTypes.megolmV1AesSha2},
             senderId: client.userID!,
             stateKey: '',
-            eventId: '\$enc_1',
+            eventId: EventId('\$enc_1'),
             originServerTs: DateTime.fromMillisecondsSinceEpoch(103),
           ),
           for (final userId in invited)
@@ -208,7 +208,7 @@ void main() {
               content: {'membership': 'invite'},
               senderId: client.userID!,
               stateKey: userId,
-              eventId: '\$invite_${userId.hashCode}',
+              eventId: EventId('\$invite_${userId.hashCode}'),
               originServerTs: DateTime.fromMillisecondsSinceEpoch(104),
             ),
         ],
@@ -240,10 +240,10 @@ void main() {
     test(
       'Scenario 1: create room with invite in initial sync, first message',
       () async {
-        const roomId = '!1234:fakeServer.notExisting';
+        const roomId = RoomId('!1234:fakeServer.notExisting');
         roomCounter++;
         final charlie = FakeRemoteUser(
-          '@charlie$roomCounter:remote.server',
+          UserId('@charlie$roomCounter:remote.server'),
           'CHARLIEDEV',
         );
         registerRemoteUsers([charlie]);
@@ -290,10 +290,10 @@ void main() {
     test(
       'Scenario 2: user joins (not invited) in a later sync, then first message',
       () async {
-        const roomId = '!1234:fakeServer.notExisting';
+        const roomId = RoomId('!1234:fakeServer.notExisting');
         roomCounter++;
         final dave = FakeRemoteUser(
-          '@dave$roomCounter:remote.server',
+          UserId('@dave$roomCounter:remote.server'),
           'DAVEDEV',
         );
         registerRemoteUsers([dave]);
@@ -360,10 +360,10 @@ void main() {
     test(
       'Scenario 2c: join in later sync WITH device_lists.changed hint',
       () async {
-        const roomId = '!1234:fakeServer.notExisting';
+        const roomId = RoomId('!1234:fakeServer.notExisting');
         roomCounter++;
         final dave = FakeRemoteUser(
-          '@dave$roomCounter:remote.server',
+          UserId('@dave$roomCounter:remote.server'),
           'DAVEDEV',
         );
         registerRemoteUsers([dave]);
@@ -424,7 +424,7 @@ void main() {
                         type: 'm.room.message',
                         content: {'msgtype': 'm.text', 'body': 'hi'},
                         senderId: dave.userId,
-                        eventId: '\$hi_$roomCounter',
+                        eventId: EventId('\$hi_$roomCounter'),
                         originServerTs: DateTime.fromMillisecondsSinceEpoch(
                           201,
                         ),
@@ -460,10 +460,10 @@ void main() {
     test(
       'Scenario 2b: same as 2 but room was postLoaded (open in UI)',
       () async {
-        const roomId = '!1234:fakeServer.notExisting';
+        const roomId = RoomId('!1234:fakeServer.notExisting');
         roomCounter++;
         final dave = FakeRemoteUser(
-          '@dave$roomCounter:remote.server',
+          UserId('@dave$roomCounter:remote.server'),
           'DAVEDEV',
         );
         registerRemoteUsers([dave]);
@@ -514,11 +514,11 @@ void main() {
     test(
       'Scenario 4: we join a new room ourselves and send the first message',
       () async {
-        const roomId = '!1234:fakeServer.notExisting';
+        const roomId = RoomId('!1234:fakeServer.notExisting');
         roomCounter++;
         // frank created the room and invited us.
         final frank = FakeRemoteUser(
-          '@frank$roomCounter:remote.server',
+          UserId('@frank$roomCounter:remote.server'),
           'FRANKDEV',
         );
         registerRemoteUsers([frank]);
@@ -632,10 +632,10 @@ void main() {
     test(
       'Scenario 3: invite arrives in a later sync (room.invite after creation)',
       () async {
-        const roomId = '!1234:fakeServer.notExisting';
+        const roomId = RoomId('!1234:fakeServer.notExisting');
         roomCounter++;
         final erin = FakeRemoteUser(
-          '@erin$roomCounter:remote.server',
+          UserId('@erin$roomCounter:remote.server'),
           'ERINDEV',
         );
         registerRemoteUsers([erin]);
@@ -669,7 +669,7 @@ void main() {
                         content: {'membership': 'invite'},
                         senderId: client.userID!,
                         stateKey: erin.userId,
-                        eventId: '\$invite_erin_$roomCounter',
+                        eventId: EventId('\$invite_erin_$roomCounter'),
                         originServerTs: DateTime.fromMillisecondsSinceEpoch(
                           200,
                         ),

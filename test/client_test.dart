@@ -164,10 +164,10 @@ void main() {
 
       await matrix.init(
         newToken: 'abcd',
-        newUserID: '@test:fakeServer.notExisting',
+        newUserID: UserId('@test:fakeServer.notExisting'),
         newHomeserver: matrix.homeserver,
         newDeviceName: 'Text Matrix Client',
-        newDeviceID: 'GHTYAJCE',
+        newDeviceID: DeviceId('GHTYAJCE'),
         newOlmAccount: pickledOlmAccount,
       );
 
@@ -187,7 +187,7 @@ void main() {
 
       expect(matrix.accountData.length, 10);
       expect(
-        matrix.getDirectChatFromUserId('@bob:example.com'),
+        matrix.getDirectChatFromUserId(UserId('@bob:example.com')),
         '!726s6s6q:example.com',
       );
       expect(matrix.rooms[1].directChatMatrixID, '@bob:example.com');
@@ -295,7 +295,7 @@ void main() {
 
       expect(
         matrix.getRoomByAlias(
-          "#famedlyContactDiscovery:${matrix.userID!.split(":")[1]}",
+          RoomAlias("#famedlyContactDiscovery:${matrix.userID!.split(":")[1]}"),
         ),
         null,
       );
@@ -314,14 +314,14 @@ void main() {
 
       expect(
         matrix
-            .getRoomById('!726s6s6q:example.com')
+            .getRoomById(RoomId('!726s6s6q:example.com'))
             ?.roomAccountData['org.example.custom.room.config']
             ?.type,
         'org.example.custom.room.config',
       );
       expect(
         matrix
-            .getRoomById('!726s6s6q:example.com')
+            .getRoomById(RoomId('!726s6s6q:example.com'))
             ?.receiptState
             .global
             .otherUsers['@alice:example.com']!
@@ -330,7 +330,7 @@ void main() {
       );
       expect(
         matrix
-            .getRoomById('!726s6s6q:example.com')
+            .getRoomById(RoomId('!726s6s6q:example.com'))
             ?.roomAccountData['m.tag']
             ?.type,
         'm.tag',
@@ -338,7 +338,7 @@ void main() {
 
       expect(
         matrix
-            .getRoomById('!726s6s6q:example.com')
+            .getRoomById(RoomId('!726s6s6q:example.com'))
             ?.ephemerals['m.typing']
             ?.content,
         {
@@ -348,7 +348,7 @@ void main() {
 
       expect(
         matrix
-            .getRoomById('!726s6s6q:example.com')
+            .getRoomById(RoomId('!726s6s6q:example.com'))
             ?.ephemerals['m.receipt']
             ?.content,
         {
@@ -398,7 +398,7 @@ void main() {
       final content = {'bla': 'blub'};
 
       const key = 'abc def!/_-';
-      const roomId = '!726s6s6q:example.com';
+      const roomId = RoomId('!726s6s6q:example.com');
       await matrix.setAccountDataPerRoom(matrix.userID!, roomId, key, content);
       final roomFromList = (await matrix.database.getRoomList(
         matrix,
@@ -462,10 +462,10 @@ void main() {
 
       await matrix.init(
         newToken: 'abcd',
-        newUserID: '@test:fakeServer.notExisting',
+        newUserID: UserId('@test:fakeServer.notExisting'),
         newHomeserver: matrix.homeserver,
         newDeviceName: 'Text Matrix Client',
-        newDeviceID: 'GHTYAJCE',
+        newDeviceID: DeviceId('GHTYAJCE'),
         newOlmAccount: pickledOlmAccount,
       );
 
@@ -544,10 +544,10 @@ void main() {
       await client
           .init(
             newToken: 'abcd',
-            newUserID: '@test:fakeServer.notExisting',
+            newUserID: UserId('@test:fakeServer.notExisting'),
             newHomeserver: Uri.parse('https://fakeserver.notexisting'),
             newDeviceName: 'Test Client',
-            newDeviceID: 'TESTDEVICE',
+            newDeviceID: DeviceId('TESTDEVICE'),
             waitUntilLoadCompletedLoaded: true,
             waitForFirstSync: false,
           )
@@ -606,7 +606,7 @@ void main() {
     });
 
     test('sync state event in-memory handling', () async {
-      const roomId = '!726s6s6q:example.com';
+      const roomId = RoomId('!726s6s6q:example.com');
       final room = matrix.getRoomById(roomId)!;
       // put an important state event in-memory
       await matrix.handleSync(
@@ -772,8 +772,8 @@ void main() {
                   MatrixEvent(
                     type: EventTypes.RoomMember,
                     content: {'displayname': 'Alice Catgirl'},
-                    senderId: '@alice:example.com',
-                    eventId: 'oldEventId',
+                    senderId: UserId('@alice:example.com'),
+                    eventId: EventId('oldEventId'),
                     stateKey: '@alice:example.com',
                     originServerTs: DateTime.now().subtract(
                       const Duration(days: 365 * 30),
@@ -837,10 +837,10 @@ void main() {
                 'invite_state': {
                   'events': [
                     MatrixEvent(
-                      eventId: '0',
+                      eventId: EventId('0'),
                       type: EventTypes.RoomCreate,
                       content: {'body': '0'},
-                      senderId: '@alice:example.com',
+                      senderId: UserId('@alice:example.com'),
                       stateKey: '@alice:example.com',
                       originServerTs: DateTime.now(),
                     ).toJson(),
@@ -858,7 +858,7 @@ void main() {
         isNotNull,
       );
 
-      final newRoom = matrix.getRoomById('new_room_id')!;
+      final newRoom = matrix.getRoomById(RoomId('new_room_id'))!;
 
       expect(newRoom.prev_batch, null);
 
@@ -871,10 +871,10 @@ void main() {
                 'timeline': {
                   'events': [
                     MatrixEvent(
-                      eventId: '2',
+                      eventId: EventId('2'),
                       type: EventTypes.RoomCreate,
                       content: {'body': '2'},
-                      senderId: '@alice:example.com',
+                      senderId: UserId('@alice:example.com'),
                       stateKey: '@alice:example.com',
                       originServerTs: DateTime.now(),
                     ).toJson(),
@@ -901,10 +901,10 @@ void main() {
                 'timeline': {
                   'events': [
                     MatrixEvent(
-                      eventId: '3',
+                      eventId: EventId('3'),
                       type: EventTypes.Message,
                       content: {'body': '3'},
-                      senderId: '@alice2:example.com',
+                      senderId: UserId('@alice2:example.com'),
                       stateKey: '@alice2:example.com',
                       originServerTs: DateTime.now(),
                     ).toJson(),
@@ -922,17 +922,15 @@ void main() {
       expect(timeline.events.last.eventId, '2');
       expect(timeline.events.first.eventId, '3');
 
-      if (timeline.canRequestHistory) {
-        await timeline.requestHistory();
-      }
+      await timeline.requestHistory();
+
       expect(newRoom.prev_batch, 'emptyHistoryResponse');
       expect(timeline.events.length, 3);
       expect(timeline.events.last.eventId, '0');
       expect(timeline.events.first.eventId, '3');
 
-      while (timeline.canRequestHistory) {
-        await timeline.requestHistory();
-      }
+      await timeline.requestHistory();
+
       expect(newRoom.prev_batch, null);
       expect(timeline.events.length, 3);
       expect(timeline.events.last.eventId, '0');
@@ -945,7 +943,9 @@ void main() {
       expect(cachedProfile.avatarUrl.toString(), 'mxc://test');
       expect(cachedProfile.displayname, 'You got me');
 
-      final profile = await matrix.getProfileFromUserId('@getme:example.com');
+      final profile = await matrix.getProfileFromUserId(
+        UserId('@getme:example.com'),
+      );
       expect(profile.avatarUrl.toString(), 'mxc://test');
       expect(profile.displayName, 'You got me');
 
@@ -962,10 +962,10 @@ void main() {
                 timeline: TimelineUpdate(
                   events: [
                     MatrixEvent(
-                      eventId: 'abcd',
+                      eventId: EventId('abcd'),
                       type: EventTypes.RoomMember,
                       content: {'membership': 'join'},
-                      senderId: '@alice:example.com',
+                      senderId: UserId('@alice:example.com'),
                       stateKey: '@alice:example.com',
                       originServerTs: DateTime.now(),
                     ),
@@ -978,7 +978,7 @@ void main() {
       );
       expect(matrix.onUserProfileUpdate.value, '@alice:example.com');
       final cachedProfileFromDb = await matrix.database.getUserProfile(
-        '@alice:example.com',
+        UserId('@alice:example.com'),
       );
       expect(cachedProfileFromDb?.outdated, true);
     });
@@ -1011,7 +1011,7 @@ void main() {
       );
       //await client.handleSync(SyncUpdate.fromJson(jsonDecode('')));
       final room = client.getRoomById(
-        '!bWEUQDujMKwjxkCXYr:tim-alpha.staging.famedly.de',
+        RoomId('!bWEUQDujMKwjxkCXYr:tim-alpha.staging.famedly.de'),
       )!;
       await room.postLoad();
       final participants = await room.requestParticipants();
@@ -1037,7 +1037,7 @@ void main() {
       client.rooms.clear();
       await client.database.clearCache();
 
-      const roomId = '!inviteLeaveRoom:example.com';
+      const roomId = RoomId('!inviteLeaveRoom:example.com');
       await client.handleSync(
         SyncUpdate(
           nextBatch: 'ABCDEF',
@@ -1047,7 +1047,7 @@ void main() {
                 inviteState: [
                   StrippedStateEvent(
                     type: EventTypes.RoomMember,
-                    senderId: '@bob:example.com',
+                    senderId: UserId('@bob:example.com'),
                     stateKey: client.userID,
                     content: {'membership': 'invite'},
                   ),
@@ -1062,8 +1062,9 @@ void main() {
                     senderId: client.userID!,
                     stateKey: client.userID,
                     originServerTs: DateTime.now(),
-                    eventId:
-                        '\$abcdefwsjaskdfabsjfhabfsjgbahsjfkgbasjffsajfgsfd',
+                    eventId: EventId(
+                      '\$abcdefwsjaskdfabsjfhabfsjgbahsjfkgbasjffsajfgsfd',
+                    ),
                     content: {'membership': 'leave'},
                   ),
                 ],
@@ -1314,7 +1315,10 @@ void main() {
       await client.dispose(closeDatabase: true);
     });
     test('startDirectChat', () async {
-      await matrix.startDirectChat('@alice:example.com', waitForSync: false);
+      await matrix.startDirectChat(
+        UserId('@alice:example.com'),
+        waitForSync: false,
+      );
 
       expect(
         json.decode(
@@ -1353,6 +1357,32 @@ void main() {
         },
       );
 
+      const powerLevelsPath =
+          '/client/v3/rooms/!1234%3AfakeServer.notExisting/state/m.room.power_levels';
+      List<Object?> powerLevelPuts() => FakeMatrixApi
+          .calledEndpoints[powerLevelsPath]!
+          .whereType<String>()
+          .map(json.decode)
+          .toList();
+
+      await matrix.createGroupChat(
+        groupName: 'Testgroup',
+        waitForSync: false,
+        groupCall: true,
+      );
+
+      expect(
+        json.decode(
+          FakeMatrixApi.calledEndpoints['/client/v3/createRoom']?.last,
+        ),
+        isNot(contains('power_level_content_override')),
+      );
+      expect(powerLevelPuts().last, {
+        'events': {'m.room.power_levels': 100, 'com.famedly.call.member': 0},
+        'events_default': 0,
+        'state_default': 50,
+      });
+
       await matrix.createGroupChat(
         groupName: 'Testgroup',
         waitForSync: false,
@@ -1363,77 +1393,52 @@ void main() {
       expect(
         json.decode(
           FakeMatrixApi.calledEndpoints['/client/v3/createRoom']?.last,
-        ),
-        {
-          'initial_state': [
-            {
-              'content': {'algorithm': 'm.megolm.v1.aes-sha2'},
-              'type': 'm.room.encryption',
-            },
-          ],
-          'name': 'Testgroup',
-          'power_level_content_override': {
-            'events_default': 12,
-            'events': {'com.famedly.call.member': 12},
-          },
-          'preset': 'private_chat',
-        },
+        )['power_level_content_override'],
+        {'events_default': 12},
       );
+      expect(powerLevelPuts().last, {
+        'events': {'m.room.power_levels': 100, 'com.famedly.call.member': 12},
+        'events_default': 12,
+        'state_default': 50,
+      });
 
+      final putsBefore = powerLevelPuts().length;
       await matrix.createGroupChat(
         groupName: 'Testgroup',
         waitForSync: false,
         groupCall: true,
         powerLevelContentOverride: {
-          'events_default': 12,
           'events': {'com.famedly.call.member': 14},
         },
       );
 
-      expect(
-        json.decode(
-          FakeMatrixApi.calledEndpoints['/client/v3/createRoom']?.last,
-        ),
-        {
-          'initial_state': [
-            {
-              'content': {'algorithm': 'm.megolm.v1.aes-sha2'},
-              'type': 'm.room.encryption',
-            },
-          ],
-          'name': 'Testgroup',
-          'power_level_content_override': {
-            'events_default': 12,
-            'events': {'com.famedly.call.member': 14},
-          },
-          'preset': 'private_chat',
-        },
-      );
+      expect(powerLevelPuts().length, putsBefore);
+    });
+    test('mergeEventPowerLevels retries failed writes twice', () async {
+      final client = await getClient();
+      var powerLevels = <String, Object?>{
+        'events': {'m.room.power_levels': 100},
+        'state_default': 50,
+      };
+      var failures = 2;
+      client.httpClient = MockClient((request) async {
+        if (request.method == 'GET') {
+          return http.Response(jsonEncode(powerLevels), 200);
+        }
+        if (failures-- > 0) return http.Response('', 502);
+        powerLevels = jsonDecode(request.body);
+        return http.Response(jsonEncode({'event_id': r'$pl'}), 200);
+      });
 
-      await matrix.createGroupChat(
-        groupName: 'Testgroup',
-        waitForSync: false,
-        groupCall: true,
-      );
+      await client.mergeEventPowerLevels('!room:example.com', {
+        'm.reaction': 0,
+      });
 
-      expect(
-        json.decode(
-          FakeMatrixApi.calledEndpoints['/client/v3/createRoom']?.last,
-        ),
-        {
-          'initial_state': [
-            {
-              'content': {'algorithm': 'm.megolm.v1.aes-sha2'},
-              'type': 'm.room.encryption',
-            },
-          ],
-          'name': 'Testgroup',
-          'power_level_content_override': {
-            'events': {'com.famedly.call.member': 0},
-          },
-          'preset': 'private_chat',
-        },
-      );
+      expect(powerLevels['events'], {
+        'm.room.power_levels': 100,
+        'm.reaction': 0,
+      });
+      await client.dispose();
     });
     test('Test the fake store api', () async {
       final database = await getDatabase();
@@ -1445,10 +1450,10 @@ void main() {
 
       await client1.init(
         newToken: 'abc123',
-        newUserID: '@test:fakeServer.notExisting',
+        newUserID: UserId('@test:fakeServer.notExisting'),
         newHomeserver: Uri.parse('https://fakeServer.notExisting'),
         newDeviceName: 'Text Matrix Client',
-        newDeviceID: 'GHTYAJCE',
+        newDeviceID: DeviceId('GHTYAJCE'),
         newOlmAccount: pickledOlmAccount,
       );
 
@@ -1501,8 +1506,8 @@ void main() {
         },
       );
       expect(matrix.ignoredUsers, ['@charley:stupid.abc']);
-      await matrix.ignoreUser('@charley2:stupid.abc');
-      await matrix.unignoreUser('@charley:stupid.abc');
+      await matrix.ignoreUser(UserId('@charley2:stupid.abc'));
+      await matrix.unignoreUser(UserId('@charley:stupid.abc'));
     });
     test('upload', () async {
       final client = await getClient();
@@ -1630,6 +1635,7 @@ void main() {
           throwsA(isA<MatrixException>()),
         );
         expect(client.isLogged(), isFalse);
+        expect(client.accessTokenExpiresAt, isNull);
 
         await client.ensureNotSoftLoggedOut(const Duration(minutes: 10));
 
@@ -1694,12 +1700,12 @@ void main() {
       final time1 = DateTime.fromMillisecondsSinceEpoch(1);
       final time2 = DateTime.fromMillisecondsSinceEpoch(0);
       final user1 = User(
-        '@user1:example.org',
-        room: Room(id: '!room1', client: matrix),
+        UserId('@user1:example.org'),
+        room: Room(id: RoomId('!room1'), client: matrix),
       );
       final user2 = User(
-        '@user2:example.org',
-        room: Room(id: '!room1', client: matrix),
+        UserId('@user2:example.org'),
+        room: Room(id: RoomId('!room1'), client: matrix),
       );
       // receipts
       expect(Receipt(user1, time1) == Receipt(user1, time1), true);
@@ -1713,16 +1719,16 @@ void main() {
       expect(
         user1 ==
             User(
-              '@user1:example.org',
-              room: Room(id: '!room2', client: matrix),
+              UserId('@user1:example.org'),
+              room: Room(id: RoomId('!room2'), client: matrix),
             ),
         false,
       );
       expect(
         user1 ==
             User(
-              '@user1:example.org',
-              room: Room(id: '!room1', client: matrix),
+              UserId('@user1:example.org'),
+              room: Room(id: RoomId('!room1'), client: matrix),
               membership: 'leave',
             ),
         false,
@@ -1731,17 +1737,17 @@ void main() {
       expect(user1 == 'beep', false);
       // rooms
       expect(
-        Room(id: '!room1', client: matrix) ==
-            Room(id: '!room1', client: matrix),
+        Room(id: RoomId('!room1'), client: matrix) ==
+            Room(id: RoomId('!room1'), client: matrix),
         true,
       );
       expect(
-        Room(id: '!room1', client: matrix) ==
-            Room(id: '!room2', client: matrix),
+        Room(id: RoomId('!room1'), client: matrix) ==
+            Room(id: RoomId('!room2'), client: matrix),
         false,
       );
       // ignore: unrelated_type_equality_checks
-      expect(Room(id: '!room1', client: matrix) == 'beep', false);
+      expect(Room(id: RoomId('!room1'), client: matrix) == 'beep', false);
     });
 
     test('clearCache', () async {
@@ -1749,6 +1755,39 @@ void main() {
       client.backgroundSync = true;
       await client.clearCache();
       await client.dispose();
+    });
+
+    test('a sync aborted in flight leaves a single sync loop', () async {
+      final client = await getClient();
+      final syncs = <Completer<http.Response>>[];
+      client.httpClient = MockClient((request) {
+        if (!request.url.path.endsWith('/sync')) {
+          return Future.value(http.Response('{}', 200));
+        }
+        return (syncs..add(Completer())).last.future;
+      });
+      client.syncErrorTimeoutSec = 0;
+
+      client.backgroundSync = true;
+      while (syncs.isEmpty) {
+        await Future.delayed(Duration.zero);
+      }
+      final aborted = client.oneShotSync();
+      await client.abortSync();
+      final stale = [...syncs];
+      client.backgroundSync = true;
+      final restarted = client.oneShotSync();
+      while (syncs.length == stale.length) {
+        await Future.delayed(Duration.zero);
+      }
+      for (final sync in stale) {
+        sync.complete(http.Response('{"next_batch": "stale"}', 200));
+      }
+      await aborted;
+
+      // A second loop started by the aborted one would replace the restarted one.
+      expect(client.oneShotSync(), same(restarted));
+      await client.dispose(closeDatabase: false);
     });
 
     test('dispose', () async {
@@ -1769,10 +1808,10 @@ void main() {
       );
       await firstClient.init(
         newToken: 'abcd',
-        newUserID: '@test:fakeServer.notExisting',
+        newUserID: UserId('@test:fakeServer.notExisting'),
         newHomeserver: firstClient.homeserver,
         newDeviceName: 'Text Matrix Client',
-        newDeviceID: 'GHTYAJCE',
+        newDeviceID: DeviceId('GHTYAJCE'),
         newOlmAccount: pickledOlmAccount,
       );
       await Future.delayed(Duration(milliseconds: 200));
@@ -1819,12 +1858,12 @@ void main() {
       event = await client.getEventByPushNotification(
         PushNotification(
           devices: [],
-          eventId: '123',
-          roomId: '!localpart2:server.abc',
+          eventId: EventId('123'),
+          roomId: RoomId('!localpart2:server.abc'),
           content: {'msgtype': 'm.text', 'body': 'Hello world'},
-          roomAlias: '#testalias:blaaa',
+          roomAlias: RoomAlias('#testalias:blaaa'),
           roomName: 'TestRoomName',
-          sender: '@alicyy:example.com',
+          sender: UserId('@alicyy:example.com'),
           senderDisplayName: 'AlicE',
           type: 'm.room.message',
         ),
@@ -1839,7 +1878,7 @@ void main() {
       expect(event?.room.name, 'TestRoomName');
       expect(event?.room.canonicalAlias, '#testalias:blaaa');
       final storedEvent = await client.database.getEventById(
-        '123',
+        EventId('123'),
         event!.room,
       );
       expect(storedEvent?.eventId, event.eventId);
@@ -1847,8 +1886,8 @@ void main() {
       event = await client.getEventByPushNotification(
         PushNotification(
           devices: [],
-          eventId: '1234',
-          roomId: '!localpart:server.abc',
+          eventId: EventId('1234'),
+          roomId: RoomId('!localpart:server.abc'),
         ),
       );
       expect(event?.eventId, '143273582443PhrSn:example.org');
@@ -1857,7 +1896,7 @@ void main() {
       expect(event?.messageType, 'm.text');
       expect(event?.type, 'm.room.message');
       final storedEvent2 = await client.database.getEventById(
-        '143273582443PhrSn:example.org',
+        EventId('143273582443PhrSn:example.org'),
         event!.room,
       );
       expect(storedEvent2?.eventId, event.eventId);
@@ -1920,11 +1959,11 @@ void main() {
       try {
         await customClient.init(
           newToken: 'testtoken',
-          newDeviceID: 'testdeviceid',
+          newDeviceID: DeviceId('testdeviceid'),
           newDeviceName: 'testdevicename',
           newHomeserver: Uri.parse('https://test.server'),
           newOlmAccount: 'abcd',
-          newUserID: '@user:server',
+          newUserID: UserId('@user:server'),
         );
         throw Exception('No exception?');
       } on ClientInitException catch (error) {
@@ -1943,32 +1982,32 @@ void main() {
     });
 
     test('default and custom rooms sorter', () {
-      final roomA = Room(id: '!roomA:example.com', client: matrix)
+      final roomA = Room(id: RoomId('!roomA:example.com'), client: matrix)
         ..lastEvent = Event.fromJson({
           'type': 'm.room.message',
           'event_id': '\$evt_a',
           'sender': '@test:fakeServer.notExisting',
           'origin_server_ts': 1000,
           'content': {'msgtype': 'm.text', 'body': 'message a'},
-        }, Room(id: '!roomA:example.com', client: matrix));
+        }, Room(id: RoomId('!roomA:example.com'), client: matrix));
 
-      final roomB = Room(id: '!roomB:example.com', client: matrix)
+      final roomB = Room(id: RoomId('!roomB:example.com'), client: matrix)
         ..lastEvent = Event.fromJson({
           'type': 'm.room.message',
           'event_id': '\$evt_b',
           'sender': '@test:fakeServer.notExisting',
           'origin_server_ts': 3000,
           'content': {'msgtype': 'm.text', 'body': 'message b'},
-        }, Room(id: '!roomB:example.com', client: matrix));
+        }, Room(id: RoomId('!roomB:example.com'), client: matrix));
 
-      final roomC = Room(id: '!roomC:example.com', client: matrix)
+      final roomC = Room(id: RoomId('!roomC:example.com'), client: matrix)
         ..lastEvent = Event.fromJson({
           'type': 'm.room.message',
           'event_id': '\$evt_c',
           'sender': '@test:fakeServer.notExisting',
           'origin_server_ts': 2000,
           'content': {'msgtype': 'm.text', 'body': 'message c'},
-        }, Room(id: '!roomC:example.com', client: matrix));
+        }, Room(id: RoomId('!roomC:example.com'), client: matrix));
 
       matrix.rooms.clear();
       matrix.rooms.addAll([roomA, roomB, roomC]);

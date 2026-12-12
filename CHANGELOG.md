@@ -4,6 +4,41 @@ SPDX-FileCopyrightText: 2019-Present Famedly GmbH
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+## [20.0.0] 8th Dec 2026
+
+- chore(deps): bump frontend-ci-templates dart.yml to v1.3.2 (td)
+- chore(deps): bump pinned Dart to 3.14.2 and Flutter to 3.50.2 (td)
+- feat: generate video thumbnails for already-sent videos without thumbnail_url (Qays Dwekat)
+- fix: canRequestHistoy returns true even if last event is room create (Christian Kußowski)
+- fix: never download more than the claimed size for a preview (td)
+- refactor: [BREAKING] use typed Matrix IDs in the generated API (ab)
+- refactor: drop ID wraps made redundant by the typed generated API (ab)
+
+## [19.0.0] 4th Dec 2026
+
+- feat: fetch configurable relations for fragmented timelines (yurtemre7)
+- feat: introduce Matrix identifier extension types (Abrish Sabri)
+- fix: clear the access token expiry with the session (Karthikeyan S)
+- fix: keep a single sync loop after abortSync (td)
+- fix: merge event power levels instead of replacing server defaults (td)
+- refactor: [BREAKING] type remaining user ID and alias APIs (Abrish Sabri)
+- refactor: [BREAKING] use DeviceId for device IDs (Abrish Sabri)
+- refactor: [BREAKING] use EventId for event IDs (Abrish Sabri)
+- refactor: [BREAKING] use RoomId for room IDs (Abrish Sabri)
+- refactor: [BREAKING] use UserId and RoomAlias for user IDs and room aliases (Abrish Sabri)
+- refactor: drop unused toJson from identifier types (td)
+- refactor: keep DelayedEventCanceller.delayedEventId as a deprecated alias (td)
+- refactor: read typed IDs with tryGet and casts instead of switch blocks (td)
+- test: a cleared session has no access token expiry (Karthikeyan S)
+
+## [18.0.1] 1st Dec 2026
+
+- fix: do not overwrite room name with push notification content (Christian Kußowski)
+- fix: keep dehydrated devices when the master key is not verified yet (td)
+- refactor: annotate only visible for testing APIs with @visibleForTesting (Christian Kußowski)
+- refactor: make more fields internal which should not be modified from consumers (Christian Kußowski)
+- test: implement onSelectedCandidatePairChanged in webrtc stub (Christian Kußowski)
+
 ## [18.0.0] 25th Nov 2026
 
 - build: verify downloaded vodozemac against the release SHA256SUMS (td)

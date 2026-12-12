@@ -103,7 +103,7 @@ extension PollEventExtension on Event {
   bool getPollHasBeenEnded(Timeline timeline) =>
       _getEndPollEvent(timeline) != null;
 
-  Future<String?> answerPoll(List<String> answerIds, {String? txid}) {
+  Future<EventId?> answerPoll(List<String> answerIds, {String? txid}) {
     if (!PollEventContent.isPollStartType(type)) {
       throw Exception('Event is not a poll.');
     }
@@ -136,7 +136,7 @@ extension PollEventExtension on Event {
   /// Throws an [Exception] if this event is not a poll start event or if the
   /// current user is neither the poll creator nor allowed to redact in the
   /// room.
-  Future<String?> endPoll({String? txid}) {
+  Future<EventId?> endPoll({String? txid}) {
     if (!PollEventContent.isPollStartType(type)) {
       throw Exception('Event is not a poll.');
     }

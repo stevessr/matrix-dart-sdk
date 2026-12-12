@@ -15,7 +15,7 @@ void main() {
     Logs().level = Level.error;
 
     late Client client;
-    const roomId = '!726s6s6q:example.com';
+    const roomId = RoomId('!726s6s6q:example.com');
     late Room room;
     late Map<String, dynamic> payload;
     final now = DateTime.now();
@@ -45,7 +45,7 @@ void main() {
         content: payload,
         room: room,
         originServerTs: now,
-        eventId: '\$event',
+        eventId: EventId('\$event'),
         senderId: client.userID!,
       );
       final decryptedEvent = await client.encryption!.decryptRoomEvent(
@@ -65,7 +65,7 @@ void main() {
         content: payload,
         room: room,
         originServerTs: now,
-        eventId: '\$event',
+        eventId: EventId('\$event'),
         senderId: client.userID!,
       );
       final decryptedEvent = await client.encryption!.decryptRoomEvent(
@@ -84,8 +84,8 @@ void main() {
         content: payload,
         room: room,
         originServerTs: now,
-        eventId: '\$event',
-        senderId: '@alice:example.com',
+        eventId: EventId('\$event'),
+        senderId: UserId('@alice:example.com'),
       );
       final decryptedEvent = await client.encryption!.decryptRoomEvent(
         encryptedEvent,
@@ -115,8 +115,8 @@ void main() {
         },
         room: room,
         originServerTs: now,
-        eventId: '\$late_keys',
-        senderId: '@alice:example.com',
+        eventId: EventId('\$late_keys'),
+        senderId: UserId('@alice:example.com'),
       );
       await client.database.storeEventUpdate(
         roomId,
@@ -145,13 +145,13 @@ void main() {
     test('getTimeline applies edits it decrypts', () async {
       final session = vod.GroupSession();
       final sessionKey = session.sessionKey;
-      const senderId = '@alice:example.com';
+      const senderId = UserId('@alice:example.com');
       final original = Event(
         type: EventTypes.Message,
         content: {'msgtype': 'm.text', 'body': 'Original'},
         room: room,
         originServerTs: now,
-        eventId: '\$edited',
+        eventId: EventId('\$edited'),
         senderId: senderId,
       );
       // Stored as the sync stores it when the keys are missing.
@@ -180,7 +180,7 @@ void main() {
           },
           room: room,
           originServerTs: now,
-          eventId: '\$edit',
+          eventId: EventId('\$edit'),
           senderId: senderId,
         ),
       );
@@ -226,7 +226,7 @@ void main() {
           },
           room: room,
           originServerTs: now,
-          eventId: '\$retry_source',
+          eventId: EventId('\$retry_source'),
           senderId: client.userID!,
         );
         final decrypted = await client.encryption!.decryptRoomEvent(
@@ -249,7 +249,7 @@ void main() {
         content: Map.of(content),
         room: room,
         originServerTs: now,
-        eventId: '\$keeps_content',
+        eventId: EventId('\$keeps_content'),
         senderId: client.userID!,
       );
       final decrypted = client.encryption!.decryptRoomEventSync(encryptedEvent);

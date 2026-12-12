@@ -56,7 +56,7 @@ void main() {
     setUp(() async {
       client = await getClient();
       await client.abortSync();
-      room = client.getRoomById('!calls:example.com')!;
+      room = client.getRoomById(RoomId('!calls:example.com'))!;
 
       keyProvider = _CountingEncryptionKeyProvider();
       voip = VoIP(
@@ -125,8 +125,8 @@ void main() {
         await backend.onRejoinedParticipant(groupCall, [
           CallParticipant(
             voip,
-            userId: '@alice:example.com',
-            deviceId: 'JLAFKJWSCS',
+            userId: UserId('@alice:example.com'),
+            deviceId: DeviceId('JLAFKJWSCS'),
           ),
         ]);
 
@@ -150,8 +150,8 @@ void main() {
       await backend.onRejoinedParticipant(groupCall, [
         CallParticipant(
           voip,
-          userId: '@alice:example.com',
-          deviceId: 'JLAFKJWSCS',
+          userId: UserId('@alice:example.com'),
+          deviceId: DeviceId('JLAFKJWSCS'),
         ),
       ]);
 

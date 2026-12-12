@@ -16,6 +16,27 @@ const pickledOlmAccount =
 
 Future? vodInit;
 
+// The first sync returns before its device-key query finishes. Tests that
+// replace the master key must not race that query.
+class _FixtureClient extends Client {
+  _FixtureClient(
+    super.clientName, {
+    required super.database,
+    super.httpClient,
+    super.logLevel,
+    super.onSoftLogout,
+    super.sendTimelineEventTimeout,
+  });
+
+  Future<void>? deviceKeysUpdate;
+
+  @override
+  Future<void> updateUserDeviceKeys({Set<String>? additionalUsers}) =>
+      deviceKeysUpdate = super.updateUserDeviceKeys(
+        additionalUsers: additionalUsers,
+      );
+}
+
 /// only use `path` if you explicitly if you need a db on path instead of in mem
 Future<Client> getClient({
   Duration sendTimelineEventTimeout = const Duration(minutes: 1),
@@ -30,7 +51,7 @@ Future<Client> getClient({
   } catch (_) {
     Logs().d('Encryption via Vodozemac not enabled');
   }
-  final client = Client(
+  final client = _FixtureClient(
     logLevel: Level.verbose,
     'testclient',
     httpClient: FakeMatrixApi(),
@@ -46,19 +67,19 @@ Future<Client> getClient({
   await client.init(
     newToken: 'abcd',
     newRefreshToken: 'refresh_abcd',
-    newUserID: '@test:fakeServer.notExisting',
+    newUserID: UserId('@test:fakeServer.notExisting'),
     newHomeserver: client.homeserver,
     newDeviceName: 'Text Matrix Client',
-    newDeviceID: 'GHTYAJCE',
+    newDeviceID: DeviceId('GHTYAJCE'),
     newOlmAccount: pickledOlmAccount,
   );
-  await Future.delayed(Duration(milliseconds: 10));
+  await client.deviceKeysUpdate;
   await client.abortSync();
   return client;
 }
 
 Future<Client> getOtherClient() async {
-  final client = Client(
+  final client = _FixtureClient(
     'othertestclient',
     httpClient: FakeMatrixApi(),
     database: await getDatabase(),
@@ -70,11 +91,11 @@ Future<Client> getOtherClient() async {
   );
   await client.init(
     newToken: '1234',
-    newUserID: '@test:fakeServer.notExisting',
+    newUserID: UserId('@test:fakeServer.notExisting'),
     newHomeserver: client.homeserver,
     newDeviceName: 'Text Matrix Client',
-    newDeviceID: 'OTHERDEVICE',
+    newDeviceID: DeviceId('OTHERDEVICE'),
   );
-  await Future.delayed(Duration(milliseconds: 10));
+  await client.deviceKeysUpdate;
   return client;
 }

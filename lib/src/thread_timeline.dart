@@ -166,7 +166,7 @@ class ThreadTimeline extends Timeline {
   ///
   @override
   Future<void> fetchAggregatedEvents(
-    String eventId,
+    EventId eventId,
     String relType, {
     String? eventType,
   }) async {
@@ -190,7 +190,7 @@ class ThreadTimeline extends Timeline {
   }
 
   Future<void> _doFetchAggregatedEvents(
-    String eventId,
+    EventId eventId,
     String relType, {
     String? eventType,
   }) async {
@@ -520,7 +520,7 @@ class ThreadTimeline extends Timeline {
   }
 
   @override
-  Future<Event?> getEventById(String id) async {
+  Future<Event?> getEventById(EventId id) async {
     for (final event in events) {
       if (event.eventId == id) return event;
     }
@@ -547,7 +547,7 @@ class ThreadTimeline extends Timeline {
   }
 
   @override
-  Future<void> setReadMarker({String? eventId, bool? public}) {
+  Future<void> setReadMarker({EventId? eventId, bool? public}) {
     return thread.setReadMarker(eventId: eventId, public: public);
   }
 
@@ -557,7 +557,7 @@ class ThreadTimeline extends Timeline {
     int requestHistoryCount = 100,
     int maxHistoryRequests = 10,
     String? prevBatch,
-    String? sinceEventId,
+    EventId? sinceEventId,
     int? limit,
     bool Function(Event p1)? searchFunc,
   }) {

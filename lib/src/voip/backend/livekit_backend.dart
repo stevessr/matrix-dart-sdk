@@ -421,8 +421,8 @@ class LiveKitBackend extends CallBackend {
   @override
   Future<void> onCallEncryption(
     GroupCallSession groupCall,
-    String userId,
-    String deviceId,
+    UserId userId,
+    DeviceId deviceId,
     Map<String, dynamic> content,
   ) async {
     if (!e2eeEnabled) {
@@ -467,8 +467,8 @@ class LiveKitBackend extends CallBackend {
   @override
   Future<void> onCallEncryptionKeyRequest(
     GroupCallSession groupCall,
-    String userId,
-    String deviceId,
+    UserId userId,
+    DeviceId deviceId,
     Map<String, dynamic> content,
   ) async {
     if (!e2eeEnabled) {

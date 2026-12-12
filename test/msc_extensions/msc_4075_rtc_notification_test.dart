@@ -15,7 +15,7 @@ void main() {
 
   setUpAll(() async {
     client = await getClient();
-    room = Room(id: '!1234:fakeServer.notExisting', client: client);
+    room = Room(id: RoomId('!1234:fakeServer.notExisting'), client: client);
   });
 
   group('RtcNotificationType', () {
@@ -416,7 +416,7 @@ void main() {
       'sendRtcNotification with member relation and custom lifetime',
       () async {
         FakeMatrixApi.calledEndpoints.clear();
-        const memberEventId = '\$member123';
+        const memberEventId = EventId('\$member123');
         final eventId = await room.sendRtcNotification(
           type: RtcNotificationType.ring,
           userIds: ['@bob:example.com'],

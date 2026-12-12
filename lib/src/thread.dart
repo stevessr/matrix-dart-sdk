@@ -318,7 +318,7 @@ class Thread {
     String message, {
     String? txid,
     Event? inReplyTo,
-    String? editEventId,
+    EventId? editEventId,
     bool parseMarkdown = true,
     bool parseCommands = true,
     String msgtype = MessageTypes.Text,
@@ -347,7 +347,7 @@ class Thread {
     );
   }
 
-  Future<String?> sendLocation(String body, String geoUri, {String? txid}) {
+  Future<EventId?> sendLocation(String body, String geoUri, {String? txid}) {
     final event = <String, dynamic>{
       'msgtype': 'm.location',
       'body': body,
@@ -361,11 +361,11 @@ class Thread {
     );
   }
 
-  Future<String?> sendFileEvent(
+  Future<EventId?> sendFileEvent(
     MatrixFile file, {
     String? txid,
     Event? inReplyTo,
-    String? editEventId,
+    EventId? editEventId,
     int? shrinkImageMaxDimension,
     MatrixImageFile? thumbnail,
     Map<String, dynamic>? extraContent,
@@ -390,7 +390,7 @@ class Thread {
     );
   }
 
-  Future<void> setReadMarker({String? eventId, bool? public}) async {
+  Future<void> setReadMarker({EventId? eventId, bool? public}) async {
     if (eventId == null) return;
     return await client.postReceipt(
       room.id,

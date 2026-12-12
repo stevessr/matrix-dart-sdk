@@ -12,7 +12,7 @@ import 'fake_client.dart';
 void main() {
   group('Timeline context', tags: 'olm', () {
     Logs().level = Level.error;
-    const roomID = '!1234:example.com';
+    const roomID = RoomId('!1234:example.com');
     var testTimeStamp = 0;
     var updateCount = 0;
     final insertList = <int>[];
@@ -307,16 +307,16 @@ void main() {
         }, room),
       );
       await waitForCount(7);
-      var event = await timeline.getEventById('abc');
+      var event = await timeline.getEventById(EventId('abc'));
       expect(event?.content, {'msgtype': 'm.text', 'body': 'Testcase'});
 
-      event = await timeline.getEventById('not_found');
+      event = await timeline.getEventById(EventId('not_found'));
       expect(event, null);
 
-      event = await timeline.getEventById('unencrypted_event');
+      event = await timeline.getEventById(EventId('unencrypted_event'));
       expect(event?.body, 'This is an example text message');
 
-      event = await timeline.getEventById('encrypted_event');
+      event = await timeline.getEventById(EventId('encrypted_event'));
       // the event is invalid but should have traces of attempting to decrypt
       expect(event?.messageType, MessageTypes.BadEncrypted);
     });
@@ -373,10 +373,10 @@ void main() {
                   prevBatch: 'blah',
                   events: [
                     MatrixEvent(
-                      eventId: '\$somerandomfox',
+                      eventId: EventId('\$somerandomfox'),
                       type: 'm.room.message',
                       content: {'msgtype': 'm.text', 'body': 'Testcase'},
-                      senderId: '@alice:example.com',
+                      senderId: UserId('@alice:example.com'),
                       originServerTs: DateTime.fromMillisecondsSinceEpoch(
                         testTimeStamp,
                       ),

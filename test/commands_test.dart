@@ -36,16 +36,16 @@ void main() {
     test('setupClient', () async {
       await vod.init(wasmPath: './pkg/', libraryPath: './rust/target/debug/');
       client = await getClient();
-      room = Room(id: '!1234:fakeServer.notExisting', client: client);
+      room = Room(id: RoomId('!1234:fakeServer.notExisting'), client: client);
       room.setState(
         Event(
           type: 'm.room.power_levels',
           content: {},
           room: room,
           stateKey: '',
-          eventId: '\$fakeeventid',
+          eventId: EventId('\$fakeeventid'),
           originServerTs: DateTime.now(),
-          senderId: '@fakeuser:fakeServer.notExisting',
+          senderId: UserId('@fakeuser:fakeServer.notExisting'),
         ),
       );
       room.setState(
@@ -54,9 +54,9 @@ void main() {
           content: {'membership': 'join'},
           room: room,
           stateKey: client.userID,
-          eventId: '\$fakeeventid',
+          eventId: EventId('\$fakeeventid'),
           originServerTs: DateTime.now(),
-          senderId: '@fakeuser:fakeServer.notExisting',
+          senderId: UserId('@fakeuser:fakeServer.notExisting'),
         ),
       );
     });
@@ -119,7 +119,7 @@ void main() {
       await room.sendTextEvent(
         '/react 🦊',
         inReplyTo: Event(
-          eventId: '\$event',
+          eventId: EventId('\$event'),
           type: 'm.room.message',
           content: {
             'msgtype': 'm.text',
@@ -154,15 +154,15 @@ void main() {
           },
           room: room,
           stateKey: '',
-          senderId: '@fakeuser:fakeServer.notExisting',
-          eventId: '\$fakeid5:fakeServer.notExisting',
+          senderId: UserId('@fakeuser:fakeServer.notExisting'),
+          eventId: EventId('\$fakeid5:fakeServer.notExisting'),
           originServerTs: DateTime.now(),
         ),
       );
       await room.sendTextEvent(
         '/react :room_plain:',
         inReplyTo: Event(
-          eventId: '\$event',
+          eventId: EventId('\$event'),
           type: 'm.room.message',
           content: {
             'msgtype': 'm.text',
@@ -189,8 +189,8 @@ void main() {
       FakeMatrixApi.calledEndpoints.clear();
       await room.sendTextEvent(
         'thread',
-        threadRootEventId: '\$parent_event',
-        threadLastEventId: '\$parent_event',
+        threadRootEventId: EventId('\$parent_event'),
+        threadLastEventId: EventId('\$parent_event'),
       );
       final sent = getLastMessagePayload();
       expect(sent, {
@@ -210,8 +210,8 @@ void main() {
       final testImage = MatrixFile(bytes: Uint8List(0), name: 'file.jpeg');
       await room.sendFileEvent(
         testImage,
-        threadRootEventId: '\$parent_event',
-        threadLastEventId: '\$parent_event',
+        threadRootEventId: EventId('\$parent_event'),
+        threadLastEventId: EventId('\$parent_event'),
       );
       final sent = getLastMessagePayload();
       expect(sent, {
@@ -234,15 +234,15 @@ void main() {
       await room.sendTextEvent(
         'reply',
         inReplyTo: Event(
-          eventId: '\$parent_event',
+          eventId: EventId('\$parent_event'),
           type: 'm.room.message',
           content: {'msgtype': 'm.text', 'body': 'reply'},
           originServerTs: DateTime.now(),
           senderId: client.userID!,
           room: room,
         ),
-        threadRootEventId: '\$parent_event',
-        threadLastEventId: '\$parent_event',
+        threadRootEventId: EventId('\$parent_event'),
+        threadLastEventId: EventId('\$parent_event'),
       );
       final sent = getLastMessagePayload();
       expect(sent, {
@@ -267,8 +267,8 @@ void main() {
       FakeMatrixApi.calledEndpoints.clear();
       await room.sendTextEvent(
         'thread',
-        threadRootEventId: '\$parent_event',
-        threadLastEventId: '\$last_event',
+        threadRootEventId: EventId('\$parent_event'),
+        threadLastEventId: EventId('\$last_event'),
       );
       final sent = getLastMessagePayload();
       expect(sent, {

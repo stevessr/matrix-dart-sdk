@@ -15,9 +15,9 @@ Event _stateEvent({
   String eventId = r'$state',
 }) => Event(
   room: room,
-  eventId: eventId,
+  eventId: EventId(eventId),
   originServerTs: DateTime.fromMillisecondsSinceEpoch(1),
-  senderId: sender,
+  senderId: UserId(sender),
   type: type,
   content: content,
   stateKey: '',
@@ -41,7 +41,7 @@ void main() {
     () async {
       final client = await getClient();
       await client.abortSync();
-      final room = Room(id: '!opaqueRoomId', client: client);
+      final room = Room(id: RoomId('!opaqueRoomId'), client: client);
 
       room.setState(
         _stateEvent(
@@ -74,8 +74,10 @@ void main() {
         ),
       );
 
-      final creator = room.getPowerLevelByUserId('@alice:example.org');
-      final finiteMaximum = room.getPowerLevelByUserId('@carol:example.org');
+      final creator = room.getPowerLevelByUserId(UserId('@alice:example.org'));
+      final finiteMaximum = room.getPowerLevelByUserId(
+        UserId('@carol:example.org'),
+      );
       expect(creator.role, PowerLevelRole.owner);
       expect(finiteMaximum.role, PowerLevelRole.admin);
       expect(creator.level, greaterThan(finiteMaximum.level));

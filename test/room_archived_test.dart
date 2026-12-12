@@ -62,7 +62,7 @@ void main() async {
 
     test('request history', () async {
       await client.loadArchiveWithTimeline();
-      final archiveRoom = client.getRoomById('!5345234234:example.com');
+      final archiveRoom = client.getRoomById(RoomId('!5345234234:example.com'));
       expect(archiveRoom != null, true);
 
       final timeline = await archiveRoom!.getTimeline(onInsert: insertList.add);
@@ -96,7 +96,7 @@ void main() async {
 
     test('expect database to be empty', () async {
       await client.loadArchiveWithTimeline();
-      final archiveRoom = client.getRoomById('!5345234234:example.com');
+      final archiveRoom = client.getRoomById(RoomId('!5345234234:example.com'));
       expect(archiveRoom != null, true);
 
       final eventsFromStore = await client.database.getEventList(
@@ -125,7 +125,7 @@ void main() async {
     });
 
     test("assert that key updates don't change membership", () async {
-      const roomid = '!5345234235:example.com';
+      const roomid = RoomId('!5345234235:example.com');
 
       // prep work to be able to set a last event that would trigger the (fixed) bug
       await client.loadArchiveWithTimeline();
@@ -179,7 +179,7 @@ void main() async {
         type: EventTypes.Encrypted,
         content: encryptedEvent,
         senderId: client.userID!,
-        eventId: '\$archivedencr',
+        eventId: EventId('\$archivedencr'),
         room: room,
         originServerTs: DateTime.now(),
       );

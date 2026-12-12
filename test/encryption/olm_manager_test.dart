@@ -153,8 +153,8 @@ void main() {
     });
 
     test('replay to_device events', () async {
-      const userId = '@alice:example.com';
-      const deviceId = 'JLAFKJWSCS';
+      const userId = UserId('@alice:example.com');
+      const deviceId = DeviceId('JLAFKJWSCS');
       const senderKey = 'L+4+JCl8MD63dgo8z5Ta+9QAHXiANyOVSfgbHA5d3H8';
       FakeMatrixApi.calledEndpoints.clear();
       await client.database.setLastSentMessageUserDeviceKey(

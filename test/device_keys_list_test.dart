@@ -77,7 +77,7 @@ void main() async {
       expect(json.encode(crossKey.toJson()), json.encode(rawJson));
       expect(crossKey.usage.first, 'master');
       final deviceKeysList = DeviceKeysList(
-        '@alice:example.com',
+        UserId('@alice:example.com'),
         client,
         outdated: false,
         crossSigningKeys: {'master': crossKey},
@@ -309,7 +309,9 @@ void main() async {
         createRoomRequestCount + 1,
       );
 
-      final dmRoomId = client.getDirectChatFromUserId('@alice:example.com');
+      final dmRoomId = client.getDirectChatFromUserId(
+        UserId('@alice:example.com'),
+      );
       expect(dmRoomId != null, true);
       final dmRoom = client.getRoomById(dmRoomId!);
       expect(dmRoom != null, true);
@@ -332,7 +334,7 @@ void main() async {
                       'membership': Membership.join.name,
                     },
                     senderId: client.userID!,
-                    eventId: 'eventId',
+                    eventId: EventId('eventId'),
                     stateKey: client.userID,
                     originServerTs: DateTime.now(),
                   ),
@@ -343,8 +345,8 @@ void main() async {
                       'is_direct': true,
                       'membership': Membership.invite.name,
                     },
-                    senderId: '@bob:example.com',
-                    eventId: 'eventId',
+                    senderId: UserId('@bob:example.com'),
+                    eventId: EventId('eventId'),
                     stateKey: '@bob:example.com',
                     originServerTs: DateTime.now(),
                   ),
@@ -373,7 +375,9 @@ void main() async {
         createRoomRequestCount + 2,
       );
 
-      final dmRoomId2 = client.getDirectChatFromUserId('@alice:example.com');
+      final dmRoomId2 = client.getDirectChatFromUserId(
+        UserId('@alice:example.com'),
+      );
       expect(dmRoomId2 != null, true);
       final dmRoom2 = client.getRoomById(dmRoomId2!);
       expect(dmRoom2 != null, true);
@@ -395,8 +399,8 @@ void main() async {
                       'is_direct': true,
                       'membership': Membership.invite.name,
                     },
-                    senderId: '@alice:example.com',
-                    eventId: 'eventId',
+                    senderId: UserId('@alice:example.com'),
+                    eventId: EventId('eventId'),
                     stateKey: '@alice:example.com',
                     originServerTs: DateTime.now(),
                   ),
@@ -407,8 +411,8 @@ void main() async {
                       'is_direct': true,
                       'membership': Membership.ban.name,
                     },
-                    senderId: '@bob:example.com',
-                    eventId: 'eventId',
+                    senderId: UserId('@bob:example.com'),
+                    eventId: EventId('eventId'),
                     stateKey: '@bob:example.com',
                     originServerTs: DateTime.now(),
                   ),
@@ -454,8 +458,8 @@ void main() async {
                       'is_direct': true,
                       'membership': Membership.join.name,
                     },
-                    senderId: '@alice:example.com',
-                    eventId: 'eventId',
+                    senderId: UserId('@alice:example.com'),
+                    eventId: EventId('eventId'),
                     stateKey: '@alice:example.com',
                     originServerTs: DateTime.now(),
                   ),
@@ -466,8 +470,8 @@ void main() async {
                       'is_direct': true,
                       'membership': Membership.invite.name,
                     },
-                    senderId: '@bob:example.com',
-                    eventId: 'eventId',
+                    senderId: UserId('@bob:example.com'),
+                    eventId: EventId('eventId'),
                     stateKey: '@bob:example.com',
                     originServerTs: DateTime.now(),
                   ),

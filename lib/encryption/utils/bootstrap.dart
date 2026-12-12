@@ -158,7 +158,7 @@ class Bootstrap {
       throw BootstrapBadStateException('Wrong State');
     }
     if (wipe) {
-      await encryption.ssss.wipeKey();
+      // Keep the previous default usable until cross-signing UIA succeeds.
       state = BootstrapState.askNewSsss;
     } else if (encryption.ssss.defaultKeyId != null &&
         encryption.ssss.isKeyValid(encryption.ssss.defaultKeyId!)) {
@@ -309,7 +309,6 @@ class Bootstrap {
       throw BootstrapBadStateException();
     }
     if (wipe) {
-      await encryption.crossSigning.wipe();
       state = BootstrapState.askSetupCrossSigning;
     } else {
       if (!await _setNewSsssKeyAsDefault()) {

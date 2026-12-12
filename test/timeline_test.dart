@@ -13,7 +13,7 @@ import 'fake_client.dart';
 void main() {
   group('Timeline', tags: 'olm', () {
     Logs().level = Level.error;
-    const roomID = '!1234:example.com';
+    const roomID = RoomId('!1234:example.com');
     var testTimeStamp = 0;
     var updateCount = 0;
     final insertList = <int>[];
@@ -652,16 +652,16 @@ void main() {
         }, room),
       );
       await waitForCount(1);
-      var event = await timeline.getEventById('abc');
+      var event = await timeline.getEventById(EventId('abc'));
       expect(event?.content, {'msgtype': 'm.text', 'body': 'Testcase'});
 
-      event = await timeline.getEventById('not_found');
+      event = await timeline.getEventById(EventId('not_found'));
       expect(event, null);
 
-      event = await timeline.getEventById('unencrypted_event');
+      event = await timeline.getEventById(EventId('unencrypted_event'));
       expect(event?.body, 'This is an example text message');
 
-      event = await timeline.getEventById('encrypted_event');
+      event = await timeline.getEventById(EventId('encrypted_event'));
       // the event is invalid but should have traces of attempting to decrypt
       expect(event?.messageType, MessageTypes.BadEncrypted);
     });
@@ -709,6 +709,19 @@ void main() {
       expect(timeline.events[2].eventId, '1143273582443PhrSn:example.org');
       expect(room.prev_batch, 't47409-4357353_219380_26003_2265');
       await timeline.events[2].redactEvent(reason: 'test', txid: '1234');
+
+      expect(timeline.canRequestHistory, true);
+      // Database not exhausted yet, but nothing can come before the create event.
+      timeline.events.add(
+        Event.fromJson({
+          'type': EventTypes.RoomCreate,
+          'content': {},
+          'sender': '@alice:example.com',
+          'event_id': '\$create',
+          'origin_server_ts': 0,
+        }, room),
+      );
+      expect(timeline.canRequestHistory, false);
     });
 
     test('Clear cache on limited timeline', () async {
@@ -1098,7 +1111,7 @@ void main() {
               .body,
           'edit 11',
         );
-        final eventWithEdits = await timeline.getEventById('22');
+        final eventWithEdits = await timeline.getEventById(EventId('22'));
         await eventWithEdits!.redactEvent(redactAllEdits: true);
       },
     );
@@ -1158,8 +1171,8 @@ void main() {
     );
 
     test('make sure room prev_batch is set correctly when invited', () async {
-      const newRoomId1 = '!newroom:example.com';
-      const newRoomId2 = '!newroom2:example.com';
+      const newRoomId1 = RoomId('!newroom:example.com');
+      const newRoomId2 = RoomId('!newroom2:example.com');
 
       await client.handleSync(
         SyncUpdate(
@@ -1170,7 +1183,7 @@ void main() {
                 inviteState: [
                   StrippedStateEvent(
                     type: EventTypes.RoomMember,
-                    senderId: '@bob:example.com',
+                    senderId: UserId('@bob:example.com'),
                     stateKey: client.userID,
                     content: {'membership': 'invite'},
                   ),
@@ -1180,7 +1193,7 @@ void main() {
                 inviteState: [
                   StrippedStateEvent(
                     type: EventTypes.RoomMember,
-                    senderId: '@bob:example.com',
+                    senderId: UserId('@bob:example.com'),
                     stateKey: client.userID,
                     content: {'membership': 'invite'},
                   ),

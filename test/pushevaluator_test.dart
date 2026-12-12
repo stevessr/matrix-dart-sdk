@@ -55,7 +55,7 @@ void main() {
 
     setUpAll(() async {
       client = await getClient();
-      room = Room(id: '!testroom:example.abc', client: client);
+      room = Room(id: RoomId('!testroom:example.abc'), client: client);
     });
 
     test('event_match rule', () async {
@@ -211,14 +211,14 @@ void main() {
       );
 
       _testMatch(override_ruleset2, event);
-      event.senderId = '@nope:server.tld';
+      event.senderId = UserId('@nope:server.tld');
       _testNotMatch(override_ruleset2, event);
-      event.senderId = '${senderID}a';
+      event.senderId = UserId('${senderID}a');
       _testNotMatch(override_ruleset2, event);
-      event.senderId = 'a$senderID';
+      event.senderId = UserId('a$senderID');
       _testNotMatch(override_ruleset2, event);
 
-      event.senderId = senderID;
+      event.senderId = UserId(senderID);
       _testMatch(override_ruleset2, event);
       override_ruleset2.override?[0].enabled = false;
       _testNotMatch(override_ruleset2, event);
@@ -443,7 +443,7 @@ void main() {
 
       _testMatch(ruleset, event);
 
-      event.senderId = '@a:b.c';
+      event.senderId = UserId('@a:b.c');
       _testNotMatch(ruleset, event);
     });
 

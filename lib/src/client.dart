@@ -97,6 +97,10 @@ class Client extends MatrixApi {
 
   Set<String> roomPreviewLastEvents;
 
+  /// Maps an event type to rel types fetched via `/relations` in fragmented timelines,
+  /// also for the off-chunk parent of a loaded event relating with one of them.
+  Map<String, Set<String>> fragmentedTimelineRelations;
+
   Set<String> supportedLoginTypes;
 
   bool requestHistoryOnLimitedTimeline;
@@ -141,6 +145,9 @@ class Client extends MatrixApi {
 
   Future<MatrixVideoThumbnailResponse?> Function(MatrixVideoThumbnailArguments)?
   customVideoThumbnailGenerator;
+
+  /// Max video size in bytes to download for [customVideoThumbnailGenerator].
+  int maxVideoSizeForThumbnailGeneration;
 
   /// Optional matrix-content-scanner proxy configuration.
   ///
@@ -208,6 +215,7 @@ class Client extends MatrixApi {
     /// previewEvents are stored with stateKey '' not the actual state key
     /// of your state event
     Set<String>? roomPreviewLastEvents,
+    Map<String, Set<String>>? fragmentedTimelineRelations,
     this.pinUnreadRooms = false,
     this.pinInvitedRooms = true,
     @Deprecated('Use [sendTimelineEventTimeout] instead.')
@@ -223,6 +231,7 @@ class Client extends MatrixApi {
     this.sendTimelineEventTimeout = const Duration(minutes: 1),
     this.customImageResizer,
     this.customVideoThumbnailGenerator,
+    this.maxVideoSizeForThumbnailGeneration = 50 * 1000 * 1000,
     this.shareKeysWith = ShareKeysWith.crossVerifiedIfEnabled,
     this.enableDehydratedDevices = false,
     this.receiptsPublicByDefault = true,
@@ -261,6 +270,22 @@ class Client extends MatrixApi {
            Filter(room: RoomFilter(state: StateFilter(lazyLoadMembers: true))),
        importantStateEvents = importantStateEvents ??= {},
        roomPreviewLastEvents = roomPreviewLastEvents ??= {},
+       fragmentedTimelineRelations =
+           <String, Set<String>>{
+               ...?fragmentedTimelineRelations?.map(
+                 (type, relTypes) => MapEntry(type, {...relTypes}),
+               ),
+             }
+             ..update(
+               PollEventContent.startType,
+               (relTypes) => relTypes..add(RelationshipTypes.reference),
+               ifAbsent: () => {RelationshipTypes.reference},
+             )
+             ..update(
+               PollEventContent.unstableStartType,
+               (relTypes) => relTypes..add(RelationshipTypes.reference),
+               ifAbsent: () => {RelationshipTypes.reference},
+             ),
        supportedLoginTypes =
            supportedLoginTypes ?? {AuthenticationTypes.password},
        verificationMethods = verificationMethods ?? <KeyVerificationMethod>{},
@@ -392,19 +417,19 @@ class Client extends MatrixApi {
   final String clientName;
 
   /// The Matrix ID of the current logged user.
-  String? get userID => _userID;
+  UserId? get userID => _userID;
 
   @visibleForTesting
-  set userID(String? userID) => _userID = userID;
-  String? _userID;
+  set userID(UserId? userID) => _userID = userID;
+  UserId? _userID;
 
   /// This points to the position in the synchronization history.
   String? get prevBatch => _prevBatch;
   String? _prevBatch;
 
   /// The device ID is an unique identifier for this device.
-  String? get deviceID => _deviceID;
-  String? _deviceID;
+  DeviceId? get deviceID => _deviceID;
+  DeviceId? _deviceID;
 
   /// The device name is a human readable identifier for this device.
   String? get deviceName => _deviceName;
@@ -494,7 +519,7 @@ class Client extends MatrixApi {
     return '$clientName-$_transactionCounter-${DateTime.now().millisecondsSinceEpoch}';
   }
 
-  Room? getRoomByAlias(String alias) {
+  Room? getRoomByAlias(RoomAlias alias) {
     for (final room in rooms) {
       if (room.canonicalAlias == alias) return room;
     }
@@ -504,7 +529,7 @@ class Client extends MatrixApi {
   /// Searches in the local cache for the given room and returns null if not
   /// found. If you have loaded the [loadArchive()] before, it can also return
   /// archived rooms.
-  Room? getRoomById(String id) {
+  Room? getRoomById(RoomId id) {
     for (final room in <Room>[...rooms, ..._archivedRooms.map((e) => e.room)]) {
       if (room.id == id) return room;
     }
@@ -523,12 +548,12 @@ class Client extends MatrixApi {
   /// Returns the first room ID from the store (the room with the latest event)
   /// which is a private chat with the user [userId].
   /// Returns null if there is none.
-  String? getDirectChatFromUserId(String userId) {
+  RoomId? getDirectChatFromUserId(UserId userId) {
     final directChats = _accountData['m.direct']?.content[userId];
     if (directChats is List<dynamic> && directChats.isNotEmpty) {
       final potentialRooms = directChats
           .cast<String>()
-          .map(getRoomById)
+          .map((id) => getRoomById(RoomId(id)))
           .where((room) => room != null && room.membership == Membership.join);
       if (potentialRooms.isNotEmpty) {
         return potentialRooms.fold<Room>(potentialRooms.first!, (
@@ -747,10 +772,10 @@ class Client extends MatrixApi {
       newToken: accessToken,
       newTokenExpiresAt: tokenExpiresAt,
       newRefreshToken: response.refreshToken,
-      newUserID: userId,
+      newUserID: UserId(userId),
       newHomeserver: homeserver,
       newDeviceName: initialDeviceDisplayName ?? '',
-      newDeviceID: deviceId_,
+      newDeviceID: DeviceId(deviceId_),
       onInitStateChanged: onInitStateChanged,
     );
     return response;
@@ -821,10 +846,10 @@ class Client extends MatrixApi {
       newToken: accessToken,
       newTokenExpiresAt: tokenExpiresAt,
       newRefreshToken: response.refreshToken,
-      newUserID: userId,
+      newUserID: UserId(userId),
       newHomeserver: homeserver_,
       newDeviceName: initialDeviceDisplayName ?? '',
-      newDeviceID: deviceId_,
+      newDeviceID: DeviceId(deviceId_),
       onInitStateChanged: onInitStateChanged,
     );
     return response;
@@ -913,8 +938,11 @@ class Client extends MatrixApi {
   /// Returns an existing direct room ID with this user or creates a new one.
   /// By default encryption will be enabled if the client supports encryption
   /// and the other user has uploaded any encryption keys.
-  Future<String> startDirectChat(
-    String mxid, {
+  ///
+  /// Synapse replaces each top-level key of [powerLevelContentOverride], so an
+  /// `events` map drops server defaults like `m.room.power_levels: 100`.
+  Future<RoomId> startDirectChat(
+    UserId mxid, {
     bool? enableEncryption,
     List<StateEvent>? initialState,
     bool waitForSync = true,
@@ -987,7 +1015,10 @@ class Client extends MatrixApi {
   /// Simplified method to create a new group chat. By default it is a private
   /// chat. The encryption is enabled if this client supports encryption and
   /// the preset is not a public chat.
-  Future<String> createGroupChat({
+  ///
+  /// Synapse replaces each top-level key of [powerLevelContentOverride], so an
+  /// `events` map drops server defaults like `m.room.power_levels: 100`.
+  Future<RoomId> createGroupChat({
     String? groupName,
     bool? enableEncryption,
     List<String>? invite,
@@ -1024,22 +1055,29 @@ class Client extends MatrixApi {
         );
       }
     }
-    if (groupCall) {
-      powerLevelContentOverride ??= {};
-      powerLevelContentOverride['events'] ??= {};
-      powerLevelContentOverride['events'][EventTypes.GroupCallMember] ??=
-          powerLevelContentOverride['events_default'] ?? 0;
-    }
-
     final roomId = await createRoom(
       creationContent: federated ? null : {'m.federate': false},
-      invite: invite,
+      invite: invite?.map(UserId.new).toList(),
       preset: preset,
       name: groupName,
       initialState: initialState,
       visibility: visibility,
       powerLevelContentOverride: powerLevelContentOverride,
     );
+    if (groupCall) {
+      try {
+        await mergeEventPowerLevels(roomId, {
+          EventTypes.GroupCallMember:
+              powerLevelContentOverride?['events']?[EventTypes
+                  .GroupCallMember] ??
+              powerLevelContentOverride?['events_default'] ??
+              0,
+        });
+      } catch (e, s) {
+        // The room exists and invites are sent; enableGroupCalls retries later.
+        Logs().w('Unable to enable group calls in $roomId', e, s);
+      }
+    }
 
     if (waitForSync) {
       if (getRoomById(roomId) == null) {
@@ -1050,11 +1088,45 @@ class Client extends MatrixApi {
     return roomId;
   }
 
+  /// Merges [levels] into the room's `events` power levels and keeps the
+  /// server's other entries, which an `events` override at creation drops.
+  /// Retries [retries] times; a lost write leaves the room without [levels].
+  Future<void> mergeEventPowerLevels(
+    String roomId,
+    Map<String, int> levels, {
+    int retries = 2,
+  }) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        final powerLevels = await getRoomStateWithKey(
+          RoomId(roomId),
+          EventTypes.RoomPowerLevels,
+          '',
+        );
+        final events = powerLevels.tryGetMap<String, Object?>('events') ?? {};
+        if (levels.entries.every((e) => events[e.key] == e.value)) return;
+        await setRoomStateWithKey(
+          RoomId(roomId),
+          EventTypes.RoomPowerLevels,
+          '',
+          {
+            ...powerLevels,
+            'events': {...events, ...levels},
+          },
+        );
+        return;
+      } catch (_) {
+        if (attempt >= retries) rethrow;
+        await Future.delayed(Duration(seconds: attempt + 1));
+      }
+    }
+  }
+
   /// Wait for the room to appear into the enabled section of the room sync.
   /// By default, the function will listen for room in invite, join and leave
   /// sections of the sync.
   Future<SyncUpdate> waitForRoomInSync(
-    String roomId, {
+    RoomId roomId, {
     bool join = false,
     bool invite = false,
     bool leave = false,
@@ -1082,7 +1154,7 @@ class Client extends MatrixApi {
 
   /// Checks if the given user has encryption keys. May query keys from the
   /// server to answer this.
-  Future<bool> userOwnsEncryptionKeys(String userId) async {
+  Future<bool> userOwnsEncryptionKeys(UserId userId) async {
     if (userId == userID) return encryptionEnabled;
     if (_userDeviceKeys[userId]?.deviceKeys.isNotEmpty ?? false) {
       return true;
@@ -1098,7 +1170,7 @@ class Client extends MatrixApi {
   /// room as a space with `room.toSpace()`.
   ///
   /// https://github.com/matrix-org/matrix-doc/blob/matthew/msc1772/proposals/1772-groups-as-rooms.md
-  Future<String> createSpace({
+  Future<RoomId> createSpace({
     String? name,
     String? topic,
     Visibility visibility = Visibility.public,
@@ -1115,7 +1187,7 @@ class Client extends MatrixApi {
       roomAliasName: spaceAliasName,
       creationContent: {'type': 'm.space'},
       powerLevelContentOverride: {'events_default': 100},
-      invite: invite,
+      invite: invite?.map(UserId.new).toList(),
       invite3pid: invite3pid,
       roomVersion: roomVersion,
     );
@@ -1180,7 +1252,7 @@ class Client extends MatrixApi {
     Duration timeout = const Duration(seconds: 30),
     Duration maxCacheAge = const Duration(days: 1),
   }) async {
-    final cachedProfile = await database.getUserProfile(userId);
+    final cachedProfile = await database.getUserProfile(UserId(userId));
     if (cachedProfile != null &&
         !cachedProfile.outdated &&
         DateTime.now().difference(cachedProfile.updated) < maxCacheAge) {
@@ -1190,7 +1262,7 @@ class Client extends MatrixApi {
     final ProfileInformation profile;
     try {
       profile = await (_userProfileRequests[userId] ??= super
-          .getUserProfile(userId)
+          .getUserProfile(UserId(userId))
           .timeout(timeout));
     } catch (e) {
       Logs().d('Unable to fetch profile from server', e);
@@ -1206,22 +1278,22 @@ class Client extends MatrixApi {
       updated: DateTime.now(),
     );
 
-    await database.storeUserProfile(userId, newCachedProfile);
+    await database.storeUserProfile(UserId(userId), newCachedProfile);
 
     return newCachedProfile;
   }
 
   final Map<String, Future<ProfileInformation>> _userProfileRequests = {};
 
-  final CachedStreamController<String> onUserProfileUpdate =
-      CachedStreamController<String>();
+  final CachedStreamController<UserId> onUserProfileUpdate =
+      CachedStreamController<UserId>();
 
   /// Get the combined profile information for this user from the server or
   /// from the cache depending on the cache value. Returns a `Profile` object
   /// including the given userId but without information about how outdated
   /// the profile is. If you need those, try using `getUserProfile()` instead.
   Future<Profile> getProfileFromUserId(
-    String userId, {
+    UserId userId, {
     @Deprecated('No longer supported') bool? getFromRooms,
     @Deprecated('No longer supported') bool? cache,
     Duration timeout = const Duration(seconds: 30),
@@ -1310,7 +1382,9 @@ class Client extends MatrixApi {
       // shared session is only requested once.
       final decryptJobs = <Future<void> Function()>[];
       for (final entry in leave.entries) {
-        await _storeArchivedRoom(entry.key, entry.value);
+        decryptJobs.add(
+          () => _storeArchivedRoom(RoomId(entry.key), entry.value),
+        );
       }
       final jobs = decryptJobs.iterator;
       await Future.wait(
@@ -1335,80 +1409,91 @@ class Client extends MatrixApi {
     return _archivedRooms;
   }
 
-
-  /// [_storeArchivedRoom]
-  /// @leftRoom we can pass a room which was left so that we don't loose states
+  /// Reuse [leftRoom] on a live leave to preserve the room's existing state.
   Future<void> _storeArchivedRoom(
-    String id,
+    RoomId id,
     LeftRoomUpdate update, {
     Room? leftRoom,
   }) async {
-    final roomUpdate = update;
-    final archivedRoom =
+    final room =
         leftRoom ??
         Room(
           id: id,
           membership: Membership.leave,
           client: this,
           roomAccountData:
-              roomUpdate.accountData?.asMap().map(
-                (k, v) => MapEntry(v.type, v),
-              ) ??
+              update.accountData?.asMap().map((k, v) => MapEntry(v.type, v)) ??
               <String, BasicEvent>{},
         );
-    // Set membership of room to leave, in the case we got a left room passed, otherwise
-    // the left room would have still membership join, which would be wrong for the setState later
-    archivedRoom.membership = Membership.leave;
-    archivedRoom.prev_batch = update.timeline?.prevBatch;
+    room.membership = Membership.leave;
+    room.prev_batch = update.timeline?.prevBatch;
 
-    final stateEvents = roomUpdate.stateAfter ?? roomUpdate.state;
-    if (stateEvents != null) {
-      await _handleRoomEvents(
-        archivedRoom,
-        stateEvents,
-        EventUpdateType.state,
-        store: false,
-      );
+    final stateEvents = update.stateAfter ?? update.state;
+    for (final state in stateEvents ?? <StrippedStateEvent>[]) {
+      _setRoomState(room, state, filterPartial: false, notifyRoomState: false);
     }
 
-    final timelineEvents = roomUpdate.timeline?.events;
-    if (timelineEvents != null) {
-      await _handleRoomEvents(
-        archivedRoom,
-        timelineEvents.toList(),
-        EventUpdateType.timeline,
-        store: false,
-        updateRoomState: roomUpdate.stateAfter == null,
-      );
-    }
-
-    // Subscribe only after seeding the initial events. Otherwise the event
-    // stream echoes the seed events back into the new timeline.
-    final timeline = RoomTimeline(
-      room: archivedRoom,
-      chunk: TimelineChunk(
-        events:
-            timelineEvents?.reversed
-                .toList() // we display the event in the other seence
-                .map((e) => Event.fromMatrixEvent(e, archivedRoom))
-                .toList() ??
-            [],
-        prevBatch: roomUpdate.timeline?.prevBatch ?? '',
-      ),
-    );
-
-    for (var i = 0; i < timeline.events.length; i++) {
-      // Try to decrypt encrypted events but don't update the database.
-      if (archivedRoom.encrypted && archivedRoom.client.encryptionEnabled) {
-        if (timeline.events[i].type == EventTypes.Encrypted) {
-          await archivedRoom.client.encryption!
-              .decryptRoomEvent(timeline.events[i])
-              .then((decrypted) => timeline.events[i] = decrypted);
+    final timelineEvents = update.timeline?.events ?? <MatrixEvent>[];
+    // With state_after the snapshot already includes timeline state changes.
+    if (update.stateAfter == null) {
+      for (final event in timelineEvents) {
+        if (event.stateKey == null) continue;
+        if (event.type == EventTypes.Encryption &&
+            _isIgnoredEncryptionEvent(room, event)) {
+          continue;
         }
+        _setRoomState(
+          room,
+          Event.fromMatrixEvent(event, room),
+          filterPartial: false,
+          notifyRoomState: false,
+        );
       }
     }
 
-    _archivedRooms.add(ArchivedRoom(room: archivedRoom, timeline: timeline));
+    final timeline = RoomTimeline(
+      room: room,
+      chunk: TimelineChunk(
+        events: timelineEvents.reversed
+            .map((e) => Event.fromMatrixEvent(e, room))
+            .toList(),
+        prevBatch: update.timeline?.prevBatch ?? '',
+      ),
+    );
+
+    // Sessions still undecryptable after one awaited backup attempt -
+    // later events of these sessions must not trigger another request.
+    final unavailableSessions = <String>{};
+    for (var i = 0; i < timeline.events.length; i++) {
+      // Try to decrypt encrypted events but don't update the database.
+      if (room.encrypted && room.client.encryptionEnabled) {
+        final event = timeline.events[i];
+        if (event.type == EventTypes.Encrypted) {
+          final encryption = room.client.encryption!;
+          final sessionId = event.content.tryGet<String>('session_id');
+          if (sessionId != null && unavailableSessions.contains(sessionId)) {
+            timeline.events[i] = encryption.decryptRoomEventSync(event);
+            continue;
+          }
+          timeline.events[i] = await encryption.decryptRoomEvent(
+            event,
+            // Archived rooms are not in client.rooms, so a key fetched in the
+            // background never reaches this timeline. Wait for the backup.
+            waitForKeyBackupAndRetry: leftRoom == null,
+          );
+          if (sessionId != null &&
+              timeline.events[i].type == EventTypes.Encrypted) {
+            unavailableSessions.add(sessionId);
+          }
+        }
+      }
+    }
+    // Relations were aggregated before decryption, replace them.
+    timeline.events.forEach(timeline.addAggregatedEvent);
+    room.lastEvent = timeline.events.firstWhereOrNull(
+      (event) => roomPreviewLastEvents.contains(event.type),
+    );
+    _archivedRooms.add(ArchivedRoom(room: room, timeline: timeline));
   }
 
   @override
@@ -1715,11 +1800,16 @@ class Client extends MatrixApi {
     bool typing, {
     int? timeout,
   }) async {
-    await super.setTyping(userId, roomId, typing, timeout: timeout);
-    final room = getRoomById(roomId);
+    await super.setTyping(
+      UserId(userId),
+      RoomId(roomId),
+      typing,
+      timeout: timeout,
+    );
+    final room = getRoomById(RoomId(roomId));
     if (typing && room != null && encryptionEnabled && room.encrypted) {
       // ignore: unawaited_futures
-      encryption?.keyManager.prepareOutboundGroupSession(roomId);
+      encryption?.keyManager.prepareOutboundGroupSession(room.id);
     }
   }
 
@@ -1987,7 +2077,7 @@ class Client extends MatrixApi {
   @Deprecated('This is not in use anywhere anymore')
   final CachedStreamController<Event> onGroupMember = CachedStreamController();
 
-  final CachedStreamController<String> onCancelSendEvent =
+  final CachedStreamController<EventId> onCancelSendEvent =
       CachedStreamController();
 
   /// When a state in a room has been updated this will return the room ID
@@ -2034,42 +2124,49 @@ class Client extends MatrixApi {
     if (eventId == null || roomId == null) return null;
 
     // Create the room object:
+    var roomNotFound = false;
     var room =
         getRoomById(roomId) ?? await database.getSingleRoom(this, roomId);
     if (room == null) {
       await oneShotSync()
           .timeout(timeoutForServerRequests)
           .catchError((_) => null);
-      room = getRoomById(roomId) ?? Room(id: roomId, client: this);
+      room = getRoomById(roomId);
+      if (room == null) {
+        roomNotFound = true;
+        room = Room(id: roomId, client: this);
+      }
     }
 
-    final roomName = notification.roomName;
-    final roomAlias = notification.roomAlias;
-    if (roomName != null) {
-      room.setState(
-        Event(
-          eventId: 'TEMP',
-          stateKey: '',
-          type: EventTypes.RoomName,
-          content: {'name': roomName},
-          room: room,
-          senderId: 'UNKNOWN',
-          originServerTs: DateTime.now(),
-        ),
-      );
-    }
-    if (roomAlias != null) {
-      room.setState(
-        Event(
-          eventId: 'TEMP',
-          stateKey: '',
-          type: EventTypes.RoomCanonicalAlias,
-          content: {'alias': roomAlias},
-          room: room,
-          senderId: 'UNKNOWN',
-          originServerTs: DateTime.now(),
-        ),
-      );
+    if (roomNotFound) {
+      final roomName = notification.roomName;
+      final roomAlias = notification.roomAlias;
+      if (roomName != null) {
+        room.setState(
+          Event(
+            eventId: const EventId('TEMP'),
+            stateKey: '',
+            type: EventTypes.RoomName,
+            content: {'name': roomName},
+            room: room,
+            senderId: const UserId('UNKNOWN'),
+            originServerTs: DateTime.now(),
+          ),
+        );
+      }
+      if (roomAlias != null) {
+        room.setState(
+          Event(
+            eventId: const EventId('TEMP'),
+            stateKey: '',
+            type: EventTypes.RoomCanonicalAlias,
+            content: {'alias': roomAlias},
+            room: room,
+            senderId: const UserId('UNKNOWN'),
+            originServerTs: DateTime.now(),
+          ),
+        );
+      }
     }
 
     // Load the event from the notification or from the database or from server:
@@ -2140,7 +2237,7 @@ class Client extends MatrixApi {
     } catch (e, s) {
       Logs().w('Unable to request user for push helper', e, s);
       final senderDisplayName = notification.senderDisplayName;
-      if (senderDisplayName != null && sender != null) {
+      if (roomNotFound && senderDisplayName != null && sender != null) {
         room.setState(User(sender, displayName: senderDisplayName, room: room));
       }
     }
@@ -2202,9 +2299,9 @@ class Client extends MatrixApi {
     DateTime? newTokenExpiresAt,
     String? newRefreshToken,
     Uri? newHomeserver,
-    String? newUserID,
+    UserId? newUserID,
     String? newDeviceName,
-    String? newDeviceID,
+    DeviceId? newDeviceID,
     String? newOlmAccount,
     String? newOidcClientId,
     bool waitForFirstSync = true,
@@ -2231,7 +2328,7 @@ class Client extends MatrixApi {
     _initLock = true;
     String? olmAccount;
     String? accessToken;
-    String? userID;
+    UserId? userID;
     try {
       onInitStateChanged?.call(InitState.initializing);
       Logs().i('Initialize client $clientName');
@@ -2310,8 +2407,8 @@ class Client extends MatrixApi {
 
       if (accessToken != null && (userID == null || deviceID == null)) {
         final userInfo = await getTokenOwner();
-        _userID = userID = userInfo.userId;
-        _deviceID = userInfo.deviceId;
+        _userID = userID = UserId(userInfo.userId);
+        _deviceID = userInfo.deviceId as DeviceId?;
       }
 
       if (accessToken == null || homeserver == null || userID == null) {
@@ -2457,8 +2554,8 @@ class Client extends MatrixApi {
       _clearing = false;
     }
 
-    _id = accessToken = _syncFilterId = homeserver = _userID = _deviceID =
-        _deviceName = _prevBatch = _trackedUserIds = null;
+    _id = accessToken = _accessTokenExpiresAt = _syncFilterId = homeserver =
+        _userID = _deviceID = _deviceName = _prevBatch = _trackedUserIds = null;
     _rooms = [];
     _eventsPendingDecryption.clear();
     await encryption?.dispose();
@@ -2494,14 +2591,17 @@ class Client extends MatrixApi {
   /// Pass a timeout to set how long the server waits before sending an empty response.
   /// (Corresponds to the timeout param on the /sync request.)
   Future<void> _sync({Duration? timeout}) {
-    final currentSync = _currentSync ??= _innerSync(timeout: timeout)
-        .whenComplete(() {
-          _currentSync = null;
-          if (_backgroundSync && isLogged() && !_disposed) {
-            unawaited(_sync());
-          }
-        });
-    return currentSync;
+    late final Future<void> loop;
+    return _currentSync ??= loop = _innerSync(timeout: timeout).whenComplete(
+      () {
+        // After abortSync() another loop may already run; leave it alone.
+        if (!identical(_currentSync, loop)) return;
+        _currentSync = null;
+        if (_backgroundSync && isLogged() && !_disposed) {
+          unawaited(_sync());
+        }
+      },
+    );
   }
 
   /// Presence that is set on sync.
@@ -2832,7 +2932,7 @@ class Client extends MatrixApi {
   }
 
   Future<void> _handleToDeviceEvents(List<BasicEventWithSender> events) async {
-    final roomsWithNewKeyToSessionId = <String, List<String>>{};
+    final roomsWithNewKeyToSessionId = <RoomId, List<String>>{};
     final callToDeviceEvents = <ToDeviceEvent>[];
     for (final event in events) {
       var toDeviceEvent = ToDeviceEvent.fromJson(event.toJson());
@@ -2848,7 +2948,9 @@ class Client extends MatrixApi {
             final roomId = toDeviceEvent.content['room_id'];
             final sessionId = toDeviceEvent.content['session_id'];
             if (roomId is String && sessionId is String) {
-              (roomsWithNewKeyToSessionId[roomId] ??= []).add(sessionId);
+              (roomsWithNewKeyToSessionId[RoomId(roomId)] ??= []).add(
+                sessionId,
+              );
             }
           }
         }
@@ -2916,7 +3018,7 @@ class Client extends MatrixApi {
           progress: ++handledRooms / rooms.length,
         ),
       );
-      final id = entry.key;
+      final id = RoomId(entry.key);
       final syncRoomUpdate = entry.value;
 
       // Must be sampled before _updateRoomsByRoomUpdate, which evicts left
@@ -3057,7 +3159,7 @@ class Client extends MatrixApi {
           type: EventTypes.refreshingLastEvent,
           content: {'body': 'Refreshing last event...'},
           room: room,
-          eventId: generateUniqueTransactionId(),
+          eventId: EventId(generateUniqueTransactionId()),
           senderId: userID!,
         );
         runInRoot(room.refreshLastEvent);
@@ -3180,8 +3282,8 @@ class Client extends MatrixApi {
           // We do not re-request the profile here as this would lead to
           // an unknown amount of network requests as we never know how many
           // member change events can come down in a single sync update.
-          await database.markUserProfileAsOutdated(userId);
-          onUserProfileUpdate.add(userId);
+          await database.markUserProfileAsOutdated(UserId(userId));
+          onUserProfileUpdate.add(UserId(userId));
         }
       }
 
@@ -3253,7 +3355,7 @@ class Client extends MatrixApi {
         onNotification.add(
           Event(
             type: event.type,
-            eventId: 'invite_for_${room.id}',
+            eventId: EventId('invite_for_${room.id}'),
             senderId: event.senderId,
             originServerTs: DateTime.now(),
             stateKey: event.stateKey,
@@ -3282,7 +3384,7 @@ class Client extends MatrixApi {
   DateTime lastStaleCallRun = DateTime(0);
 
   Future<Room> _updateRoomsByRoomUpdate(
-    String roomId,
+    RoomId roomId,
     SyncRoomUpdate chatUpdate,
   ) async {
     // Update the chat list item.
@@ -3440,17 +3542,14 @@ class Client extends MatrixApi {
 
         // Is this event redacting the last event?
         if (event.type == EventTypes.Redaction &&
-            ({room.lastEvent?.eventId}.contains(
-              event.redacts ?? event.content.tryGet<String>('redacts'),
-            ))) {
+            ({room.lastEvent?.eventId}.contains(event.redacts))) {
           room.lastEvent?.setRedactionEvent(event);
           break;
         }
         // Is this event redacting the last event which is a edited event.
         final relationshipEventId = room.lastEvent?.relationshipEventId;
         if (relationshipEventId != null &&
-            relationshipEventId ==
-                (event.redacts ?? event.content.tryGet<String>('redacts')) &&
+            relationshipEventId == event.redacts &&
             event.type == EventTypes.Redaction &&
             room.lastEvent?.relationshipType == RelationshipTypes.edit) {
           final originalEvent =
@@ -3658,7 +3757,7 @@ class Client extends MatrixApi {
       }
       for (final userId in trackedUserIds) {
         final deviceKeysList = _userDeviceKeys[userId] ??= DeviceKeysList(
-          userId,
+          UserId(userId),
           this,
         );
         final failure = _keyQueryFailures[userId.domain];
@@ -3688,7 +3787,7 @@ class Client extends MatrixApi {
         final deviceKeys = response.deviceKeys;
         if (deviceKeys != null) {
           for (final rawDeviceKeyListEntry in deviceKeys.entries) {
-            final userId = rawDeviceKeyListEntry.key;
+            final userId = UserId(rawDeviceKeyListEntry.key);
             final userKeys = _userDeviceKeys[userId] ??= DeviceKeysList(
               userId,
               this,
@@ -3697,7 +3796,7 @@ class Client extends MatrixApi {
             userKeys.deviceKeys = {};
             for (final rawDeviceKeyEntry
                 in rawDeviceKeyListEntry.value.entries) {
-              final deviceId = rawDeviceKeyEntry.key;
+              final deviceId = DeviceId(rawDeviceKeyEntry.key);
 
               // Set the new device key for this device
               final entry = DeviceKeys.fromMatrixDeviceKeys(
@@ -3890,7 +3989,7 @@ class Client extends MatrixApi {
 
             // delete old/unused entries
             for (final oldDeviceKeyEntry in oldKeys.entries) {
-              final deviceId = oldDeviceKeyEntry.key;
+              final deviceId = DeviceId(oldDeviceKeyEntry.key);
               if (!userKeys.deviceKeys.containsKey(deviceId)) {
                 // we need to remove an old key
                 dbActions.add(
@@ -3921,7 +4020,7 @@ class Client extends MatrixApi {
           for (final crossSigningKeyListEntry in keys.entries) {
             final userId = crossSigningKeyListEntry.key;
             final userKeys = _userDeviceKeys[userId] ??= DeviceKeysList(
-              userId,
+              UserId(userId),
               this,
             );
             final oldKeys = Map<String, CrossSigningKey>.from(
@@ -4107,9 +4206,13 @@ class Client extends MatrixApi {
 
     await database.storeDeviceKeysList(list);
     if (curve != null && ed != null) {
-      await database.addSeenDeviceId(userId, deviceId, curve + ed);
-      await database.addSeenPublicKey(ed, deviceId);
-      await database.addSeenPublicKey(curve, deviceId);
+      await database.addSeenDeviceId(
+        UserId(userId),
+        DeviceId(deviceId),
+        curve + ed,
+      );
+      await database.addSeenPublicKey(ed, DeviceId(deviceId));
+      await database.addSeenPublicKey(curve, DeviceId(deviceId));
     }
   }
 
@@ -4446,17 +4549,17 @@ class Client extends MatrixApi {
   }
 
   /// A list of mxids of users who are ignored.
-  List<String> get ignoredUsers => List<String>.from(
+  List<UserId> get ignoredUsers => List<UserId>.from(
     _accountData['m.ignored_user_list']?.content
             .tryGetMap<String, Object?>('ignored_users')
             ?.keys ??
-        <String>[],
+        <UserId>[],
   );
 
   /// Ignore another user. This will clear the local cached messages to
   /// hide all previous messages from this user.
   Future<void> ignoreUser(
-    String userId, {
+    UserId userId, {
 
     /// Whether to also decline all invites and leave DM rooms with this user.
     bool leaveRooms = true,
@@ -4492,7 +4595,7 @@ class Client extends MatrixApi {
 
   /// Unignore a user. This will clear the local cached messages and request
   /// them again from the server to avoid gaps in the timeline.
-  Future<void> unignoreUser(String userId) async {
+  Future<void> unignoreUser(UserId userId) async {
     if (!userId.isValidMatrixIdStrict()) {
       throw Exception('$userId is not a valid mxid!');
     }
@@ -4511,7 +4614,7 @@ class Client extends MatrixApi {
   /// The newest presence of this user if there is any. Fetches it from the
   /// database first and then from the server if necessary or returns offline.
   Future<CachedPresence> fetchCurrentPresence(
-    String userId, {
+    UserId userId, {
     bool fetchOnlyFromCached = false,
   }) async {
     // ignore: deprecated_member_use_from_same_package

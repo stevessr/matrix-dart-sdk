@@ -12,7 +12,7 @@ import '../fake_client.dart';
 void main() {
   group('MSC 3881 Polls', () {
     late Client client;
-    const roomId = '!696r7674:example.com';
+    const roomId = RoomId('!696r7674:example.com');
     setUpAll(() async {
       client = await getClient();
     });
@@ -45,7 +45,7 @@ void main() {
       final pollEvent = Event(
         content: pollEventContent.toJson(),
         type: PollEventContent.startType,
-        eventId: 'testevent',
+        eventId: EventId('testevent'),
         senderId: client.userID!,
         originServerTs: DateTime.now().subtract(const Duration(seconds: 10)),
         room: room,
@@ -63,10 +63,11 @@ void main() {
       expect(pollEvent.getPollResponses(timeline), {});
       expect(pollEvent.getPollHasBeenEnded(timeline), false);
 
-      timeline.aggregatedEvents['testevent'] ??= {};
-      timeline.aggregatedEvents['testevent']?['m.reference'] ??= {};
+      const testEventId = EventId('testevent');
+      timeline.aggregatedEvents[testEventId] ??= {};
+      timeline.aggregatedEvents[testEventId]?['m.reference'] ??= {};
 
-      timeline.aggregatedEvents['testevent']!['m.reference']!.add(
+      timeline.aggregatedEvents[testEventId]!['m.reference']!.add(
         Event(
           content: {
             'm.relates_to': {
@@ -76,7 +77,7 @@ void main() {
             PollEventContent.selectionsKey: ['pepsi'],
           },
           type: PollEventContent.responseType,
-          eventId: 'testevent2',
+          eventId: EventId('testevent2'),
           senderId: client.userID!,
           originServerTs: DateTime.now().subtract(const Duration(seconds: 9)),
           room: room,
@@ -87,7 +88,7 @@ void main() {
         '@test:fakeServer.notExisting': ['pepsi'],
       });
 
-      timeline.aggregatedEvents['testevent']!['m.reference']!.add(
+      timeline.aggregatedEvents[testEventId]!['m.reference']!.add(
         Event(
           content: {
             'm.relates_to': {
@@ -96,7 +97,7 @@ void main() {
             },
           },
           type: PollEventContent.endType,
-          eventId: 'testevent3',
+          eventId: EventId('testevent3'),
           senderId: client.userID!,
           originServerTs: DateTime.now().subtract(const Duration(seconds: 8)),
           room: room,
@@ -134,8 +135,8 @@ void main() {
           },
         },
         type: PollEventContent.unstableStartType,
-        eventId: 'pollWithoutFallback',
-        senderId: '@arseny1:matrix.luanti.ru',
+        eventId: EventId('pollWithoutFallback'),
+        senderId: UserId('@arseny1:matrix.luanti.ru'),
         originServerTs: DateTime.now(),
         room: room,
       );
@@ -176,7 +177,7 @@ void main() {
       final pollEvent = Event(
         content: pollEventContent.toJson(),
         type: PollEventContent.startType,
-        eventId: 'poll_frag_1',
+        eventId: EventId('poll_frag_1'),
         senderId: client.userID!,
         originServerTs: DateTime.now().subtract(const Duration(hours: 1)),
         room: room,
@@ -331,7 +332,9 @@ void main() {
       // Call getTimeline with eventContextId — this exercises the full
       // production path: getEventContext → fragmented TimelineChunk →
       // auto-fetch poll responses via fetchAggregatedEvents
-      final timeline = await room.getTimeline(eventContextId: 'poll_ctx_1');
+      final timeline = await room.getTimeline(
+        eventContextId: EventId('poll_ctx_1'),
+      );
 
       expect(timeline.isFragmentedTimeline, true);
 
@@ -427,10 +430,10 @@ void main() {
           ),
         ).toJson();
 
-        Event poll(String sender) => Event(
+        Event poll(UserId sender) => Event(
           content: content,
           type: PollEventContent.startType,
-          eventId: 'poll_$sender',
+          eventId: EventId('poll_$sender'),
           senderId: sender,
           originServerTs: DateTime.now(),
           room: room,
@@ -441,7 +444,7 @@ void main() {
                     {})['/client/v3/rooms/!696r7674%3Aexample.com/send/m.poll.end/$txid'] =
                 (req) => {'event_id': txid};
 
-        const other = '@someone:example.com';
+        const other = UserId('@someone:example.com');
 
         // A non-creator without redact power may not end the poll.
         await expectLater(

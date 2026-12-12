@@ -49,7 +49,7 @@ void main() {
   test('state_after wins over timeline state events', () async {
     final client = await getClient();
     await client.abortSync();
-    const roomId = '!state-after:example.com';
+    const roomId = RoomId('!state-after:example.com');
 
     await client.handleSync(
       SyncUpdate.fromJson({
@@ -78,7 +78,7 @@ void main() {
   test('legacy sync applies timeline state without state_after', () async {
     final client = await getClient();
     await client.abortSync();
-    const roomId = '!legacy-state:example.com';
+    const roomId = RoomId('!legacy-state:example.com');
 
     await client.handleSync(
       SyncUpdate.fromJson({

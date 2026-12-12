@@ -29,7 +29,7 @@ void main() {
 
       client.encryption!.keyManager.clearInboundGroupSessions();
       var event = ToDeviceEvent(
-        sender: '@alice:example.com',
+        sender: UserId('@alice:example.com'),
         type: 'm.room_key',
         content: {
           'algorithm': AlgorithmTypes.megolmV1AesSha2,
@@ -42,7 +42,7 @@ void main() {
       await client.encryption!.keyManager.handleToDeviceEvent(event);
       expect(
         client.encryption!.keyManager.getInboundGroupSession(
-              '!726s6s6q:example.com',
+              RoomId('!726s6s6q:example.com'),
               validSessionId,
             ) !=
             null,
@@ -54,7 +54,7 @@ void main() {
       // not encrypted
       client.encryption!.keyManager.clearInboundGroupSessions();
       event = ToDeviceEvent(
-        sender: '@alice:example.com',
+        sender: UserId('@alice:example.com'),
         type: 'm.room_key',
         content: {
           'algorithm': AlgorithmTypes.megolmV1AesSha2,
@@ -66,7 +66,7 @@ void main() {
       await client.encryption!.keyManager.handleToDeviceEvent(event);
       expect(
         client.encryption!.keyManager.getInboundGroupSession(
-              '!726s6s6q:example.com',
+              RoomId('!726s6s6q:example.com'),
               validSessionId,
             ) !=
             null,
@@ -75,7 +75,7 @@ void main() {
     });
 
     test('outbound group session', () async {
-      const roomId = '!726s6s6q:example.com';
+      const roomId = RoomId('!726s6s6q:example.com');
       expect(
         client.encryption!.keyManager.getOutboundGroupSession(roomId) != null,
         false,
@@ -305,7 +305,7 @@ void main() {
     });
 
     test('inbound group session', () async {
-      const roomId = '!726s6s6q:example.com';
+      const roomId = RoomId('!726s6s6q:example.com');
       const sessionId = 'ciM/JWTPrmiWPPZNkRLDPQYf9AW/I46bxyLSr+Bx5oU';
       const senderKey = 'JBG7ZaPn54OBC7TuIEiylW3BZ+7WcGQhFBPB9pogbAg';
       final sessionContent = <String, dynamic>{
@@ -387,7 +387,7 @@ void main() {
       final inbound = vod.InboundGroupSession(session.sessionKey);
 
       final senderKey = client.identityKey;
-      const roomId = '!someroom:example.org';
+      const roomId = RoomId('!someroom:example.org');
       final sessionId = inbound.sessionId;
       final room = Room(id: roomId, client: client);
       final nextSyncUpdateFuture = client.onSync.stream
@@ -404,10 +404,10 @@ void main() {
                 timeline: TimelineUpdate(
                   events: [
                     Event(
-                      senderId: '@test:example.com',
+                      senderId: UserId('@test:example.com'),
                       type: 'm.room.encrypted',
                       room: room,
-                      eventId: '12345',
+                      eventId: EventId('12345'),
                       originServerTs: DateTime.now(),
                       content: {
                         'algorithm': AlgorithmTypes.megolmV1AesSha2,
@@ -612,7 +612,7 @@ void main() {
         () async {
           final session = vod.GroupSession();
           final inbound = vod.InboundGroupSession(session.sessionKey);
-          final roomId = '!$type:example.org';
+          final roomId = RoomId('!$type:example.org');
           final sessionId = inbound.sessionId;
           final room = Room(id: roomId, client: client);
           client.rooms.add(room);
@@ -625,9 +625,9 @@ void main() {
                     timeline: TimelineUpdate(
                       events: [
                         MatrixEvent(
-                          senderId: '@test:example.com',
+                          senderId: UserId('@test:example.com'),
                           type: EventTypes.Encrypted,
-                          eventId: '\$late',
+                          eventId: EventId('\$late'),
                           originServerTs: DateTime.now(),
                           content: {
                             'algorithm': AlgorithmTypes.megolmV1AesSha2,

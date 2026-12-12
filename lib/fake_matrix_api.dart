@@ -235,7 +235,7 @@ class FakeMatrixApi extends BaseClient {
           action.split('/client/v3/rooms/').last.split('/members').first,
         );
         final members = _client
-            ?.getRoomById(roomId)
+            ?.getRoomById(RoomId(roomId))
             ?.states[EventTypes.RoomMember];
         res = {
           'chunk':
@@ -1654,6 +1654,16 @@ class FakeMatrixApi extends BaseClient {
       '/client/v3/rooms/1/state/m.room.member/@alice:example.com': (req) => {
         'displayname': 'Alice',
       },
+      '/client/v3/rooms/!1234%3AfakeServer.notExisting/state/m.room.power_levels':
+          (req) => {
+            'events': {'m.room.power_levels': 100},
+            'events_default': 0,
+            'state_default': 50,
+            // Mirrors Synapse, which replaces whole top-level keys.
+            ...?decodeJson(
+              FakeMatrixApi.calledEndpoints['/client/v3/createRoom']?.last,
+            )['power_level_content_override'],
+          },
       '/client/v3/profile/%40getmeprofile%3Aexample.com': (req) => {
         'avatar_url': 'mxc://test',
         'displayname': 'You got me (profile)',
@@ -2139,6 +2149,8 @@ class FakeMatrixApi extends BaseClient {
       '/client/v3/sync?filter=%7B%22room%22%3A%7B%22include_leave%22%3Atrue%2C%22state%22%3A%7B%22lazy_load_members%22%3Atrue%7D%2C%22timeline%22%3A%7B%22limit%22%3A10%7D%7D%7D&timeout=0':
           (req) => archiveSyncResponse,
       '/client/v3/sync?filter=1234&timeout=0': (req) => syncResponse,
+      '/client/v3/sync?filter=1234&timeout=0&use_state_after=true': (req) =>
+          syncResponse,
       '/client/v3/sync?filter=1234&since=1234&full_state=false&set_presence=unavailable&timeout=15':
           (req) => syncResponse,
       '/client/v3/register/available?username=testuser': (req) => {

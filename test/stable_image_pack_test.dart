@@ -19,7 +19,7 @@ Event stateEvent({
   room: room,
   stateKey: stateKey,
   senderId: room.client.userID!,
-  eventId: '$eventId:${room.id}',
+  eventId: EventId('$eventId:${room.id}'),
   originServerTs: DateTime.now(),
 );
 
@@ -32,12 +32,12 @@ void main() {
 
     setUpAll(() async {
       client = await getClient();
-      room = Room(id: '!room:fakeServer.notExisting', client: client);
+      room = Room(id: RoomId('!room:fakeServer.notExisting'), client: client);
       globalPackRoom = Room(
-        id: '!global:fakeServer.notExisting',
+        id: RoomId('!global:fakeServer.notExisting'),
         client: client,
       );
-      space = Room(id: '!space:fakeServer.notExisting', client: client);
+      space = Room(id: RoomId('!space:fakeServer.notExisting'), client: client);
       client.rooms.addAll([room, globalPackRoom, space]);
 
       space.setState(
@@ -172,10 +172,7 @@ void main() {
             'images': {
               'both': {'url': 'mxc://fakeServer.notExisting/both'},
             },
-            'pack': {
-              'display_name': 'Both',
-              'usage': <String>[],
-            },
+            'pack': {'display_name': 'Both', 'usage': <String>[]},
           },
         ),
       );
@@ -211,10 +208,9 @@ void main() {
         ),
       );
 
-      final pack = room
-          .getImagePacks()
-          .values
-          .firstWhere((pack) => pack.images.containsKey('wave'));
+      final pack = room.getImagePacks().values.firstWhere(
+        (pack) => pack.images.containsKey('wave'),
+      );
       expect(pack.images.containsKey('wave'), isTrue);
       expect(pack.images.containsKey('hello'), isTrue);
     });

@@ -13,7 +13,7 @@ abstract class Timeline {
   List<Event> get events;
 
   /// Map of event ID to map of type to set of aggregated events
-  final Map<String, Map<String, Set<Event>>> aggregatedEvents = {};
+  final Map<EventId, Map<String, Set<Event>>> aggregatedEvents = {};
 
   /// Called when the timeline is updated
   final void Function()? onUpdate;
@@ -46,7 +46,7 @@ abstract class Timeline {
   });
 
   /// Searches for the event in this timeline. If not found, requests from server.
-  Future<Event?> getEventById(String id);
+  Future<Event?> getEventById(EventId id);
 
   /// Request more previous events
   Future<void> requestHistory({
@@ -61,7 +61,7 @@ abstract class Timeline {
   });
 
   /// Set the read marker to an event in this timeline
-  Future<void> setReadMarker({String? eventId, bool? public});
+  Future<void> setReadMarker({EventId? eventId, bool? public});
 
   /// Request keys for undecryptable events
   void requestKeys({
@@ -75,13 +75,13 @@ abstract class Timeline {
     int requestHistoryCount = 100,
     int maxHistoryRequests = 10,
     String? prevBatch,
-    @Deprecated('Use [prevBatch] instead.') String? sinceEventId,
+    @Deprecated('Use [prevBatch] instead.') EventId? sinceEventId,
     int? limit,
     bool Function(Event)? searchFunc,
   });
 
   Future<void> fetchAggregatedEvents(
-    String eventId,
+    EventId eventId,
     String relType, {
     String? eventType,
   });

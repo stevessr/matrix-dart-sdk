@@ -24,8 +24,8 @@ void main() {
       final client = await getClient();
       await client.abortSync();
 
-      const inviteRoomId = '!opaqueInviteRoom';
-      const knockRoomId = '!opaqueKnockRoom';
+      const inviteRoomId = RoomId('!opaqueInviteRoom');
+      const knockRoomId = RoomId('!opaqueKnockRoom');
 
       await client.handleSync(
         SyncUpdate.fromJson({
